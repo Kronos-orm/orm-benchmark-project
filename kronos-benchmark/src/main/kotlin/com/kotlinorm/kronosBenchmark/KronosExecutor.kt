@@ -5,7 +5,7 @@ import com.kotlinorm.FixtureRow
 import com.kotlinorm.Kronos
 import com.kotlinorm.kronosBenchmark.pojo.User
 import com.kotlinorm.orm.insert.insert
-import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.map
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import javax.sql.DataSource
 
@@ -26,19 +26,19 @@ class KronosExecutor : BenchmarkExecutor {
 
     override fun queryEntities(firstId: Int, rowCount: Int): List<Any> {
         val end = firstId + rowCount
-        return User().select().where { it.id >= firstId && it.id < end }
+        return User().map().where { it.id >= firstId && it.id < end }
             .orderBy { it.id.asc() }.cascade(false).toList(wrapper)
     }
 
     override fun queryMaps(firstId: Int, rowCount: Int): List<Map<String, Any?>> {
         val end = firstId + rowCount
-        return User().select().where { it.id >= firstId && it.id < end }
+        return User().map().where { it.id >= firstId && it.id < end }
             .orderBy { it.id.asc() }.cascade(false).toMapList(wrapper)
     }
 
     override fun queryNames(firstId: Int, rowCount: Int): List<String> {
         val end = firstId + rowCount
-        return User().select { it.name }.where { it.id >= firstId && it.id < end }
+        return User().map { it.name }.where { it.id >= firstId && it.id < end }
             .orderBy { it.id.asc() }.cascade(false).toList<String>(wrapper)
     }
 
