@@ -18,7 +18,7 @@ on:
         description: Build only, correctness, pilot, or explicitly released formal matrix
         default: build
         type: choice
-        options: [build, validate, pilot, measure, diagnose]
+        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild]
       producer_run_id:
         description: Original pilot run ID for formal reuse or read-only audited diagnostics
         default: ''
@@ -38,6 +38,7 @@ env:
 
 jobs:
   resolve:
+    if: inputs.mode != 'profile'
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.freeze.outputs.sha }}
@@ -178,6 +179,66 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
+
+  profile:
+    # The regular producer is only needed if the original pilot artifacts have expired.
+    needs: [resolve, producer]
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      ((inputs.mode == 'profile' && needs.resolve.result == 'skipped') ||
+       (inputs.mode == 'profile-rebuild' && needs.producer.result == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
+      PROFILE_DIR: ${{ github.workspace }}/private-profile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21.0.10+7.0.LTS'
+      - name: Recover and authenticate the original 48-cell pilot
+        if: inputs.mode == 'profile'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/profile_kronos.py recover
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: inputs.mode == 'profile-rebuild'
+        with:
+          name: runtime-bundle
+          path: private-profile/runtime-bundle
+      - name: Check candidate and sealed runtime before starting MySQL
+        env:
+          REBUILT_SEAL: ${{ needs.producer.outputs.seal }}
+        run: python3 -B scripts/profile_kronos.py verify
+      - name: Start disposable MySQL
+        run: python3 -B scripts/ci_mysql.py start --image "$MYSQL_IMAGE"
+      - name: Sample five Kronos workloads in isolated JMH forks
+        run: python3 -B scripts/profile_kronos.py record
+      - name: Publish only credential-scanned stack and allocation rankings
+        run: |
+          python3 -B scripts/secret_audit.py audit profile-summary
+          cat profile-summary/rankings.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          for report in Path('profile-summary/rankings.md').read_text().split('\n## ')[1:]:
+              safe = report.replace('%', '%25').replace('\n', '%0A')
+              print('::notice title=JFR rankings::' + safe)
+          PYTHON
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kronos-jfr-rankings
+          path: profile-summary/rankings.md
+          if-no-files-found: error
+          retention-days: 7
+      - name: Destroy temporary database, recordings and private logs
+        if: always()
+        run: |
+          trap 'rm -rf -- "$PROFILE_DIR" "$RUNNER_TEMP/benchmark-private"' EXIT
+          python3 -B scripts/ci_mysql.py stop
 
   preflight:
     if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'validate' || inputs.mode == 'pilot' || inputs.mode == 'measure')
