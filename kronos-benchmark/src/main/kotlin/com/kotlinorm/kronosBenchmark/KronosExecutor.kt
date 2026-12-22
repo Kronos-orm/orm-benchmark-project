@@ -27,19 +27,19 @@ class KronosExecutor : BenchmarkExecutor {
     override fun queryEntities(firstId: Int, rowCount: Int): List<Any> {
         val end = firstId + rowCount
         return User().map().where { it.id >= firstId && it.id < end }
-            .orderBy { it.id.asc() }.cascade(false).toList(wrapper)
+            .sortedBy { it.id }.cascade(false).toList(wrapper)
     }
 
     override fun queryMaps(firstId: Int, rowCount: Int): List<Map<String, Any?>> {
         val end = firstId + rowCount
         return User().map().where { it.id >= firstId && it.id < end }
-            .orderBy { it.id.asc() }.cascade(false).toMapList(wrapper)
+            .sortedBy { it.id }.cascade(false).toMapList(wrapper)
     }
 
     override fun queryNames(firstId: Int, rowCount: Int): List<String> {
         val end = firstId + rowCount
         return User().map { it.name }.where { it.id >= firstId && it.id < end }
-            .orderBy { it.id.asc() }.cascade(false).toList<String>(wrapper)
+            .sortedBy { it.id }.cascade(false).toList<String>(wrapper)
     }
 
     override fun prepareInsert(rows: List<FixtureRow>) {

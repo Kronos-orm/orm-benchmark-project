@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       kronos_ref:
-        description: Kronos branch, tag or SHA; resolved once before producer (0.4.0 required)
+        description: Kronos branch, tag or SHA; resolved once before producer (must match version catalog)
         required: true
-        default: main
+        default: codex/fir-expressions
         type: string
       expected_kronos_sha:
         description: Exact expected Kronos 40 SHA; mandatory for pilot and formal matrix
@@ -51,7 +51,7 @@ jobs:
         id: freeze
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUESTED_KRONOS_REF: ${{ inputs.kronos_ref || 'codex/kmp-continuation' }}
+          REQUESTED_KRONOS_REF: ${{ inputs.kronos_ref || 'codex/fir-expressions' }}
           EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
           BENCHMARK_MODE: ${{ inputs.mode || 'build' }}
           PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
@@ -113,7 +113,8 @@ jobs:
           python3 - <<'PY'
           import json
           v=json.load(open('../plan/kronos-versions.json'))
-          assert v['version']=='0.4.0' and v['kotlin']=='2.4.21', v
+          plan=json.load(open('../plan/frozen.json'))
+          assert v['version']==plan['kronosVersion'] and v['kotlin']==plan['kotlinVersion'], v
           PY
           env -u GITHUB_SHA KRONOS_SOURCE_SHA="$EXPECTED_SHA" scripts/run release jvm-stage --repository build/benchmark-candidate
           env -u GITHUB_SHA KRONOS_SOURCE_SHA="$EXPECTED_SHA" scripts/run release check-candidate --repository build/benchmark-candidate
@@ -213,6 +214,9 @@ jobs:
         if: always()
         id: audit
         run: python3 -B bundle/scripts/secret_audit.py audit gate pilot
+      - name: Summarize all audited pilot cells
+        if: success() && inputs.mode == 'pilot' && steps.audit.outcome == 'success'
+        run: python3 -B bundle/scripts/pilot_summary.py pilot
       - name: Preserve all preflight evidence
         if: always() && steps.audit.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

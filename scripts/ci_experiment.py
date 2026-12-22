@@ -76,7 +76,7 @@ def pack(args):
     out.mkdir(parents=True)
     frozen = read_json(args.frozen)
     candidate = read_json(args.candidate / 'ci-candidate.json')
-    if candidate['sha'] != frozen['candidateGitSha'] or candidate['versions']['version'] != '0.4.0' or candidate['versions']['kotlin'] != '2.4.21':
+    if candidate['sha'] != frozen['candidateGitSha'] or candidate['versions']['version'] != frozen['kronosVersion'] or candidate['versions']['kotlin'] != frozen['kotlinVersion']:
         raise ValueError('Kronos candidate identity/version differs from resolved ref')
     for name, sha in candidate['files'].items():
         path = (args.candidate / name).resolve()

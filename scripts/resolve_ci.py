@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import tomllib
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -32,7 +33,8 @@ if mode in {'pilot', 'measure'} and not re.fullmatch('[0-9a-f]{40}', expected):
 if mode == 'measure' and not re.fullmatch('[1-9][0-9]*', os.environ.get('PRODUCER_RUN_ID', '')):
     raise ValueError('Formal matrix must reuse a reviewed pilot run; rebuilding changes the reviewed bytes')
 image = json.loads(Path('config/mysql.json').read_text())
-frozen = dict(candidateGitSha=sha, requestedKronosRef=ref, kronosVersion='0.4.0', kotlinVersion='2.4.21',
+versions = tomllib.loads(Path('libs.versions.toml').read_text())['versions']
+frozen = dict(candidateGitSha=sha, requestedKronosRef=ref, kronosVersion=versions['kronos'], kotlinVersion=versions['kotlin'],
               benchmarkGitSha=os.environ['GITHUB_SHA'], workflowRunId=os.environ['GITHUB_RUN_ID'],
               workflowRunAttempt=os.environ['GITHUB_RUN_ATTEMPT'], mode=mode,
               javaDistribution='temurin', javaVersion='21.0.10+7', runnerLabel='ubuntu-24.04',

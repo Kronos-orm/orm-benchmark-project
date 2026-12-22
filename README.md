@@ -4,7 +4,16 @@ JMH comparisons of Kronos, Hibernate, Jimmer, Ktorm, MyBatis-Plus and typed JDBC
 
 [Performance report](https://github.com/Kronos-orm/orm-benchmark-project/blob/result/readme.md) · [CI](https://github.com/Kronos-orm/orm-benchmark-project/actions)
 
-## Run
+## Kronos 0.5.0 comparison
+
+Run `experiment.yml` on this branch with mode `pilot`. Set both `kronos_ref` and
+`expected_kronos_sha` to the same full Kronos commit. The producer checks the
+Kotlin and Kronos versions against `libs.versions.toml` and seals all six adapters.
+After validation, the job summary shows eight MySQL workloads in microseconds
+per operation. This single-fork pilot is exploratory. The historical report and
+its sealed inputs remain tied to their original revisions.
+
+## Historical formal run
 
 `config/formal.json` fixes runtime identity, workload schedule and measurement parameters. The formal workflow reuses its original sealed runtime; consumers do not compile JVM code. `libs.versions.toml` defines dependency versions and `config/mysql.json` pins the database image for new runtime production.
 

@@ -22,7 +22,7 @@ dependencies {
     implementation(libs.jmh.core)
     annotationProcessor(libs.jmh.generator)
     implementation(libs.jackson.module)
-    implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
+    implementation(libs.kotlin.reflect)
 }
 
 allprojects {
@@ -35,7 +35,7 @@ subprojects {
         extensions.configure<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension> {
             jvmToolchain(21)
         }
-        dependencies.add("implementation", dependencies.platform("org.jetbrains.kotlin:kotlin-bom:2.4.21"))
+        dependencies.add("implementation", dependencies.platform(libs.kotlin.bom))
     }
 }
 
