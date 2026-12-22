@@ -19,6 +19,8 @@ class ProfileRankings {
     private final Map<String, Long> classes = new HashMap<>();
     private final Map<String, Long> sites = new HashMap<>();
     private int allocations;
+    private final Map<String, Long> waits = new HashMap<>();
+    private final Map<String, Integer> counts = new HashMap<>();
 
     public static void main(String[] args) throws IOException {
         StringBuilder report = new StringBuilder();
@@ -67,10 +69,16 @@ class ProfileRankings {
             while (input.hasMoreEvents()) {
                 RecordedEvent event = input.readEvent();
                 String type = event.getEventType().getName();
-                if (!type.equals("jdk.ExecutionSample") && !type.equals("jdk.ObjectAllocationSample")) continue;
+                if (!type.equals("jdk.SocketRead") && !type.equals("jdk.ExecutionSample") && !type.equals("jdk.ObjectAllocationSample")) continue;
                 List<String> frames = stack(event, target);
                 if (frames.isEmpty()) continue;
-                if (type.equals("jdk.ExecutionSample")) {
+                if (type.equals("jdk.SocketRead")) {
+                    // Only aggregate elapsed time and operation kind, never endpoints or payload.
+                    String phase = frames.stream().anyMatch(n -> n.endsWith(".commit")) ? "commit"
+                            : frames.stream().anyMatch(n -> n.contains(".executeUpdate") || n.contains(".executeInternal")) ? "execute" : "other";
+                    waits.merge(phase, event.getDuration().toNanos(), Long::sum);
+                    counts.merge(phase, 1, Integer::sum);
+                } else if (type.equals("jdk.ExecutionSample")) {
                     cpu.merge(site(frames), 1L, Long::sum);
                 } else {
                     long bytes = event.getLong("weight");
@@ -97,6 +105,9 @@ class ProfileRankings {
 
     private void render(StringBuilder out, String label) {
         out.append("## ").append(label).append(" · ").append(allocations).append(" allocation samples\n\n");
+        if (!waits.isEmpty()) {
+            out.append("Socket reads (ns) ").append(waits).append(" counts ").append(counts).append("\n");
+        }
         ranking(out, "CPU samples", cpu);
         ranking(out, "Estimated bytes by class", classes);
         ranking(out, "Estimated bytes by stack", sites);

@@ -8,14 +8,14 @@ from types import SimpleNamespace
 import artifact_transport as transport
 import ci_experiment as ci
 
-PILOT = '51009660443'
+PILOT = '51043710668'
 BENCHMARK = '1f344a48607f5746b7417b4ba33d1a57bdcccfc7'
-CANDIDATE = 'c6576d1e657a12153e48b0474fc4f62072c97a1a'
+CANDIDATE = '689c5069ff2e4d44b93f453dea5404ee0bcb3d40'
 PRIVATE = Path(os.environ['PROFILE_DIR'])
 BUNDLE = PRIVATE / 'runtime-bundle'
 SUMMARY = Path('profile-summary')
 JAVA = Path(os.environ['JAVA_HOME']) / 'bin/java'
-CASES = ('entity-1', 'entity-100', 'map-1', 'map-100', 'scalar-1', 'scalar-100')
+CASES = ('entity-1', 'entity-100', 'map-1', 'map-100', 'scalar-1', 'scalar-100', 'insert-100')
 
 
 def recover():
@@ -57,6 +57,7 @@ def workloads():
             selected[key] = (kind, dict(values, orm='Kronos'))
     if tuple(selected) != CASES:
         raise ValueError('Profile scenarios differ from the expected pilot order')
+    selected["ktorm-100"] = ("insert", dict(selected["insert-100"][1], orm="Ktorm"))
     return selected
 
 
@@ -67,6 +68,12 @@ def sample(label, kind, params, classpath):
     result = PRIVATE / (label + '.json')
     recording = PRIVATE / (label + '.jfr')
     settings = Path('scripts/kronos-profile.jfc').resolve()
+    if kind != 'read':
+        # Record socket waits only for the two write diagnostics, never in the scored run.
+        extra = '<event name="jdk.SocketRead"><setting name="enabled">true</setting><setting name="threshold">0 ms</setting><setting name="stackTrace">true</setting></event>'
+        writes = PRIVATE / 'writes.jfc'
+        writes.write_text(settings.read_text().replace('</configuration>', extra + '</configuration>'))
+        settings = writes
     flags = [*ci.JVM_ARGS, '-XX:FlightRecorderOptions=stackdepth=128',
              f'-XX:StartFlightRecording=settings={settings},filename={recording},dumponexit=true']
     args = [JAVA, '-cp', classpath, 'org.openjdk.jmh.Main', '^' + re.escape(target) + '$',

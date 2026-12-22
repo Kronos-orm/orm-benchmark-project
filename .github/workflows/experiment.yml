@@ -286,7 +286,7 @@ jobs:
         run: python3 -B scripts/profile_kronos.py verify
       - name: Start disposable MySQL
         run: python3 -B scripts/ci_mysql.py start --image "$MYSQL_IMAGE"
-      - name: Sample six Kronos reads in isolated JMH forks
+      - name: Sample six reads and two transaction paths in isolated JMH forks
         run: python3 -B scripts/profile_kronos.py record
       - name: Publish only credential-scanned stack and allocation rankings
         run: |
