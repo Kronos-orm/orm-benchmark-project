@@ -189,11 +189,11 @@ jobs:
           JOB: ${{ inputs.producer_run_id }}
         run: |
           [[ "$JOB" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$JOB/logs" > "$RUNNER_TEMP/old.log"
-          python3 - <<'PY'
+          curl --fail --silent --location -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/jobs/$JOB/logs" -o "$RUNNER_TEMP/old.log" -w "::notice::HTTP %{http_code} size %{size_download}\n"
+          python3 - 2> "$RUNNER_TEMP/err" <<'PY' || echo "::error::$(tail -1 "$RUNNER_TEMP/err")"
           import os,re,pathlib
           lines=(pathlib.Path(os.environ['RUNNER_TEMP'])/'old.log').read_text(errors='replace').splitlines()
-          for i,pattern in enumerate(['Caused by: java.lang.NullPointerException','AssertionFailedError','tests failed','entityNaming\(']):
+          for i,pattern in enumerate(['Caused by: java.lang.NullPointerException','AssertionFailedError','tests failed',r'entityNaming\(']):
               hits=next((lines[n:n+18] for n,l in enumerate(lines) if re.search(pattern,l)),[])
               msg='%0A'.join(l[29:240].replace('%','%25') for l in hits if 'https://' not in l)
               if msg: print('::notice title=Diagnostic '+str(i)+'::'+msg)
