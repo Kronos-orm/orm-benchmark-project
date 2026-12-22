@@ -232,10 +232,22 @@ jobs:
           import re, os
           log = Path(os.environ["RUNNER_TEMP"]) / "functional.log"
           if log.exists():
-              lines = [s[:500] for s in log.read_text(errors="replace").splitlines() if re.search(r"(^e: |error:| FAILED|AssertionError|Caused by:|Exception:|tests (successful|failed)|unexpected diagnostic|at com.kotlinorm.compiler.fir.|=> )",s,re.I)]
-              for i in range(0,min(len(lines),120),15):
-                  msg = '%0A'.join(s.replace('%','%25') for s in lines[i:i+15])
-                  print('::notice title=Functional tests::'+msg)
+              lines = log.read_text(errors="replace").splitlines()
+              def notice(title, selection):
+                  msg = '%0A'.join(line[:285].replace('%','%25') for line in selection if 'https://' not in line)
+                  if msg:
+                      print('::notice title='+title+'::'+msg[:3900])
+              notice('Test counts', [l for l in lines if re.search(r'tests (successful|failed|skipped)|^\s*(Failed|Finished) (entityNaming|namingStrategy|conflictingNaming)', l)])
+              notice('Failure names', [l for l in lines if re.search(r'^\s*Failed .+\(|ERROR:|^e: ', l)])
+              seen = set()
+              for i,line in enumerate(lines):
+                  if not re.search(r'Caused by:|=> |unexpected diagnostic|\bERROR:|^\s*Failed .+\(', line):
+                      continue
+                  key = re.sub(r'[/\s].*', '', line.strip().split(': ', 1)[-1])
+                  if key in seen or len(seen) >= 7:
+                      continue
+                  seen.add(key)
+                  notice('Diagnostic '+str(len(seen)), lines[i:i+15])
           PY
 
   profile:
