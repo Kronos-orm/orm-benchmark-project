@@ -18,7 +18,7 @@ on:
         description: Build only, correctness, pilot, or explicitly released formal matrix
         default: build
         type: choice
-        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild]
+        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional]
       producer_run_id:
         description: Original pilot run ID for formal reuse or read-only audited diagnostics
         default: ''
@@ -38,7 +38,7 @@ env:
 
 jobs:
   resolve:
-    if: inputs.mode != 'profile'
+    if: inputs.mode != 'profile' && inputs.mode != 'functional'
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.freeze.outputs.sha }}
@@ -179,6 +179,45 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
+
+  functional:
+    if: inputs.mode == 'functional' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Kronos-orm/Kronos-orm
+          ref: ${{ inputs.expected_kronos_sha }}
+          persist-credentials: false
+      - name: Check exact source
+        env:
+          SOURCE: ${{ inputs.expected_kronos_sha }}
+        run: test "$(git rev-parse HEAD)" = "$SOURCE"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: ./.github/actions/setup-toolchain
+        with:
+          lane: performance-functional
+      - name: Test compiler, core, SQL, JDBC and generator behavior
+        run: |
+          set -eo pipefail
+          scripts/run build test -p jvm -m kronos-compiler-plugin -m kronos-core -m kronos-syntax -m kronos-jdbc-wrapper -m kronos-codegen 2>&1 | tee "$RUNNER_TEMP/functional.log"
+      - name: Summarize test diagnostics
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, os
+          log = Path(os.environ["RUNNER_TEMP"]) / "functional.log"
+          if log.exists():
+              lines = [s[:500] for s in log.read_text(errors="replace").splitlines() if re.search(r"(^e: |error:| FAILED|AssertionError|Caused by:|Exception:|tests (successful|failed)|unexpected diagnostic)",s,re.I)]
+              for i in range(0,min(len(lines),120),15):
+                  msg = '%0A'.join(s.replace('%','%25') for s in lines[i:i+15])
+                  print('::notice title=Functional tests::'+msg)
+          PY
 
   profile:
     # The regular producer is only needed if the original pilot artifacts have expired.
