@@ -193,7 +193,7 @@ jobs:
           python3 - 2> "$RUNNER_TEMP/err" <<'PY' || echo "::error::$(tail -1 "$RUNNER_TEMP/err")"
           import os,re,pathlib
           lines=(pathlib.Path(os.environ['RUNNER_TEMP'])/'old.log').read_text(errors='replace').splitlines()
-          for i,pattern in enumerate(['Caused by: java.lang.NullPointerException','AssertionFailedError','tests failed',r'entityNaming\(']):
+          for i,pattern in enumerate(['FAILURE: Build','What went wrong','e: file:', 'Caused by:', 'Could not resolve', 'Compilation error', 'Exception in thread', 'ERROR:', 'Could not GET']):
               hits=next((lines[n:n+18] for n,l in enumerate(lines) if re.search(pattern,l)),[])
               msg='%0A'.join(l[29:240].replace('%','%25') for l in hits if 'https://' not in l)
               if msg: print('::notice title=Diagnostic '+str(i)+'::'+msg)
