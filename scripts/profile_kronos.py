@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import artifact_transport as transport
 import ci_experiment as ci
 
-PILOT = '51043710668'
+PILOT = '51053500334'
 BENCHMARK = '1f344a48607f5746b7417b4ba33d1a57bdcccfc7'
-CANDIDATE = '689c5069ff2e4d44b93f453dea5404ee0bcb3d40'
+CANDIDATE = '382985149fd1a3748ca2cfa40710648a0c7ceef2'
 PRIVATE = Path(os.environ['PROFILE_DIR'])
 BUNDLE = PRIVATE / 'runtime-bundle'
 SUMMARY = Path('profile-summary')
