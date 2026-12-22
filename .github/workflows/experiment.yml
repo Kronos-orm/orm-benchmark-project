@@ -286,7 +286,7 @@ jobs:
         run: python3 -B scripts/profile_kronos.py verify
       - name: Start disposable MySQL
         run: python3 -B scripts/ci_mysql.py start --image "$MYSQL_IMAGE"
-      - name: Sample five Kronos workloads in isolated JMH forks
+      - name: Sample six Kronos reads in isolated JMH forks
         run: python3 -B scripts/profile_kronos.py record
       - name: Publish only credential-scanned stack and allocation rankings
         run: |
@@ -295,7 +295,16 @@ jobs:
           python3 - <<'PYTHON'
           from pathlib import Path
           for report in Path('profile-summary/rankings.md').read_text().split('\n## ')[1:]:
-              safe = report.replace('%', '%25').replace('\n', '%0A')
+              label, *parts = report.split('### ')
+              lines = [label.strip()]
+              for part, limit in zip(parts, (10, 9, 12)):
+                  entries = [line for line in part.splitlines() if line.strip()]
+                  lines.append('### ' + entries[0])
+                  for line in entries[1:limit+1]:
+                      prefix, site = line.split(chr(96), 1)
+                      names = [name.rsplit('.', 2)[-2:] for name in site.rstrip(chr(96)).split(' <- ')]
+                      lines.append(prefix.split(' (')[0] + ' ' + ' '.join('.'.join(name) for name in names)[:113])
+              safe = '\n'.join(lines).replace('%', '%25').replace('\n', '%0A')
               print('::notice title=JFR rankings::' + safe)
           PYTHON
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

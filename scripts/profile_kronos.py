@@ -8,14 +8,14 @@ from types import SimpleNamespace
 import artifact_transport as transport
 import ci_experiment as ci
 
-PILOT = '50992347949'
+PILOT = '51009660443'
 BENCHMARK = '1f344a48607f5746b7417b4ba33d1a57bdcccfc7'
-CANDIDATE = 'fe437e1d13c61934a00a9fc1ca80a7702012036a'
+CANDIDATE = 'c6576d1e657a12153e48b0474fc4f62072c97a1a'
 PRIVATE = Path(os.environ['PROFILE_DIR'])
 BUNDLE = PRIVATE / 'runtime-bundle'
 SUMMARY = Path('profile-summary')
 JAVA = Path(os.environ['JAVA_HOME']) / 'bin/java'
-CASES = ('entity-1', 'entity-100', 'map-100', 'scalar-1', 'insert-100')
+CASES = ('entity-1', 'entity-100', 'map-1', 'map-100', 'scalar-1', 'scalar-100')
 
 
 def recover():
