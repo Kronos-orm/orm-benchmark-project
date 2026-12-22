@@ -18,7 +18,7 @@ on:
         description: Build only, correctness, pilot, or explicitly released formal matrix
         default: build
         type: choice
-        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional]
+        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect]
       producer_run_id:
         description: Original pilot run ID for formal reuse or read-only audited diagnostics
         default: ''
@@ -38,7 +38,7 @@ env:
 
 jobs:
   resolve:
-    if: inputs.mode != 'profile' && inputs.mode != 'functional'
+    if: inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.freeze.outputs.sha }}
@@ -180,6 +180,25 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  inspect:
+    if: inputs.mode == 'inspect' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ inputs.producer_run_id }}
+        run: |
+          [[ "$JOB" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$JOB/logs" > "$RUNNER_TEMP/old.log"
+          python3 - <<'PY'
+          import os,re,pathlib
+          lines=(pathlib.Path(os.environ['RUNNER_TEMP'])/'old.log').read_text(errors='replace').splitlines()
+          for i,pattern in enumerate(['Caused by: java.lang.NullPointerException','AssertionFailedError','tests failed','entityNaming\(']):
+              hits=next((lines[n:n+18] for n,l in enumerate(lines) if re.search(pattern,l)),[])
+              msg='%0A'.join(l[29:240].replace('%','%25') for l in hits if 'https://' not in l)
+              if msg: print('::notice title=Diagnostic '+str(i)+'::'+msg)
+          PY
+
   functional:
     if: inputs.mode == 'functional' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -213,7 +232,7 @@ jobs:
           import re, os
           log = Path(os.environ["RUNNER_TEMP"]) / "functional.log"
           if log.exists():
-              lines = [s[:500] for s in log.read_text(errors="replace").splitlines() if re.search(r"(^e: |error:| FAILED|AssertionError|Caused by:|Exception:|tests (successful|failed)|unexpected diagnostic)",s,re.I)]
+              lines = [s[:500] for s in log.read_text(errors="replace").splitlines() if re.search(r"(^e: |error:| FAILED|AssertionError|Caused by:|Exception:|tests (successful|failed)|unexpected diagnostic|at com.kotlinorm.compiler.fir.|=> )",s,re.I)]
               for i in range(0,min(len(lines),120),15):
                   msg = '%0A'.join(s.replace('%','%25') for s in lines[i:i+15])
                   print('::notice title=Functional tests::'+msg)
