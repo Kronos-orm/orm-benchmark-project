@@ -250,14 +250,16 @@ def main():
         return
     private = Path(os.environ['BENCH_DB_PASSWORD_FILE'])
     if private.stat().st_mode & 0o077: raise ValueError('Generated secret file must have mode600')
-    if (private.parent / 'mysql.env').stat().st_mode & 0o077: raise ValueError('Generated server credentials must have mode600')
-    values = dict(line.split('=', 1) for line in (private.parent / 'mysql.env').read_text().splitlines())
+    pg = os.environ.get('ORM_DB') == 'postgres'
+    credentials = private.parent / ('postgres.env' if pg else 'mysql.env')
+    if credentials.stat().st_mode & 0o077: raise ValueError('Generated server credentials must have mode600')
+    values = dict(line.split('=', 1) for line in credentials.read_text().splitlines())
     benchmark = private.read_text()
-    if values['MYSQL_PASSWORD'] != benchmark: raise ValueError('Generated credential sources disagree')
+    if values['BENCH_DB_PASSWORD' if pg else 'MYSQL_PASSWORD'] != benchmark: raise ValueError('Generated credential sources disagree')
     selected = [root for root in args.directories if root.is_dir()]
     if not selected: raise ValueError('No evidence directories to audit')
     try:
-        for root in selected: audit_directory(root, [benchmark, values['MYSQL_ROOT_PASSWORD']])
+        for root in selected: audit_directory(root, [benchmark, values['POSTGRES_PASSWORD' if pg else 'MYSQL_ROOT_PASSWORD']])
     except BaseException:
         for root in selected: (root / RECEIPT).unlink(missing_ok=True)
         raise

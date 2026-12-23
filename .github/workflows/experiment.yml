@@ -18,7 +18,7 @@ on:
         description: Build only, correctness, pilot, or explicitly released formal matrix
         default: build
         type: choice
-        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect, stages, write-ab, extended, compilation, extended-profile, postgres, dual]
+        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect, stages, write-ab, extended, compilation, extended-profile, postgres, dual, pg-profile]
       producer_run_id:
         description: Original pilot run ID for formal reuse or read-only audited diagnostics
         default: ''
@@ -38,7 +38,7 @@ env:
 
 jobs:
   resolve:
-    if: inputs.mode != 'dual' && inputs.mode != 'postgres' && inputs.mode != 'extended-profile' && inputs.mode != 'compilation' && inputs.mode != 'extended' && inputs.mode != 'stages' && inputs.mode != 'write-ab' && inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
+    if: inputs.mode != 'pg-profile' && inputs.mode != 'dual' && inputs.mode != 'postgres' && inputs.mode != 'extended-profile' && inputs.mode != 'compilation' && inputs.mode != 'extended' && inputs.mode != 'stages' && inputs.mode != 'write-ab' && inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.freeze.outputs.sha }}
@@ -255,12 +255,12 @@ jobs:
           PY
 
   extended:
-    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'extended' || inputs.mode == 'extended-profile' || inputs.mode == 'postgres' || inputs.mode == 'dual')
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'extended' || inputs.mode == 'extended-profile' || inputs.mode == 'postgres' || inputs.mode == 'dual' || inputs.mode == 'pg-profile')
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        engine: ${{ fromJSON((inputs.mode == 'dual' || inputs.mode == 'extended-profile') && '["mysql","postgres"]' || inputs.mode == 'postgres' && '["postgres"]' || '["mysql"]') }}
+        engine: ${{ fromJSON((inputs.mode == 'dual' || inputs.mode == 'extended-profile') && '["mysql","postgres"]' || (inputs.mode == 'postgres' || inputs.mode == 'pg-profile') && '["postgres"]' || '["mysql"]') }}
     timeout-minutes: 120
     env:
       ORM_DB: ${{ matrix.engine }}
@@ -313,7 +313,7 @@ jobs:
       - name: Validate and measure single-table queries and inserts
         if: inputs.mode == 'postgres' || inputs.mode == 'dual'
         run: python3 -B scripts/base_matrix.py
-      - if: inputs.mode == 'extended-profile'
+      - if: inputs.mode == 'extended-profile' || inputs.mode == 'pg-profile'
         run: python3 -B scripts/profile_extended.py
       - if: inputs.mode == 'extended' || inputs.mode == 'postgres' || inputs.mode == 'dual'
         run: python3 -B scripts/extended.py measure

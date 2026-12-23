@@ -23,11 +23,14 @@ def start(run):
         out.write(password)
     with open(os.environ['GITHUB_ENV'], 'a') as out:
         out.write(f'BENCH_DB_PASSWORD_FILE={path}\n')
+    admin = secrets.token_urlsafe(32)
+    with os.fdopen(os.open(private / 'postgres.env', os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as out:
+        out.write(f'POSTGRES_PASSWORD={admin}\nBENCH_DB_PASSWORD={password}\n')
     subprocess.run(['docker', 'run', '-d', '--name', NAME, '--label', f'{LABEL}={run}',
                     '-e', 'POSTGRES_PASSWORD', '-p', '127.0.0.1:15432:5432', IMAGE,
                     '-c', 'shared_buffers=256MB', '-c', 'timezone=UTC', '-c', 'fsync=on',
                     '-c', 'synchronous_commit=on', '-c', 'full_page_writes=on'],
-                   env=dict(os.environ, POSTGRES_PASSWORD=secrets.token_urlsafe(32)), check=True)
+                   env=dict(os.environ, POSTGRES_PASSWORD=admin), check=True)
     # The temporary init server only accepts Unix sockets. Wait for the final TCP server.
     for _ in range(90):
         if subprocess.run(['docker','exec',NAME,'pg_isready','-h','127.0.0.1','-U','postgres']).returncode == 0:
