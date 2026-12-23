@@ -13,13 +13,15 @@ def record():
     report.mkdir()
     cmd=[java,'scripts/ProfileRankings.java',report/'rank.md']
     # Profiling only. Compare the same four-connection workload on both adapters.
+    threads=int(os.environ.get("PROFILE_READERS","4"))
+    if threads not in (1,4): raise ValueError("Expected one or four readers")
     for orm in ('Kronos','Ktorm'):
         for op in ('page','seek','join','load'):
-            label=orm+op+'4'
+            label=orm+op+str(threads)
             method=target+'.read'
             params=['-p','op='+op]
             timings=['-wi','3','-w','2s','-i','6','-r','2s']
-            threads=4
+
             rec=root/(label+'.jfr')
             flags=[*ci.JVM_ARGS,'-XX:FlightRecorderOptions=stackdepth=128',f'-XX:StartFlightRecording=settings={settings},filename={rec},dumponexit=true']
             args=[java,'-cp',cp,'org.openjdk.jmh.Main','^'+re.escape(method)+'$','-jvmArgs',' '.join(flags),'-t',threads,'-foe','true','-f','1',*timings,'-p','orm='+orm,*params]
