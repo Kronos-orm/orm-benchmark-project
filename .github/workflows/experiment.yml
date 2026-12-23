@@ -18,7 +18,7 @@ on:
         description: Build only, correctness, pilot, or explicitly released formal matrix
         default: build
         type: choice
-        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect, stages, write-ab, extended]
+        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect, stages, write-ab, extended, compilation]
       producer_run_id:
         description: Original pilot run ID for formal reuse or read-only audited diagnostics
         default: ''
@@ -38,7 +38,7 @@ env:
 
 jobs:
   resolve:
-    if: inputs.mode != 'extended' && inputs.mode != 'stages' && inputs.mode != 'write-ab' && inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
+    if: inputs.mode != 'compilation' && inputs.mode != 'extended' && inputs.mode != 'stages' && inputs.mode != 'write-ab' && inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.freeze.outputs.sha }}
@@ -316,11 +316,12 @@ jobs:
           python3 -B scripts/ci_mysql.py stop
 
   write-ab:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'write-ab'
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'write-ab' || inputs.mode == 'compilation')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
+      ONLY_COMPILATION: ${{ inputs.mode == 'compilation' }}
       CANDIDATE_RUN_ID: ${{ inputs.producer_run_id }}
       PROFILE_DIR: ${{ github.workspace }}/private-ab
     steps:

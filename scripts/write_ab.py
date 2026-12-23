@@ -146,8 +146,8 @@ def read_curve(versions):
                 raise ValueError('Incomplete scalar curve')
             # JMH compiler profiler counts global compiler thread time in milliseconds.
             # It includes driver and harness compilation and is not elapsed latency.
-            metric = result['secondaryMetrics'].get('compiler.time.measurement', {})
-            compile_ms = metric.get('score', -1)
+            metric = result['secondaryMetrics']['compiler.time.profiled']
+            compile_ms = metric['score']
             lines.append(f'{repeat} {rows} {label}: {fmean(values[:3]):.3f} / {fmean(values[-3:]):.3f} comp_ms={compile_ms:.1f}')
     return chr(10).join(lines)
 
@@ -186,6 +186,13 @@ def record():
     so the audit covers the reference versions as well as the candidate and current execution.
     """
     versions = {key: runtime(key) for key in BUILDS}
+    if os.environ.get('ONLY_COMPILATION') == 'true':
+        # Only numerical diagnostics from the already validated scalar workload.
+        curve = read_curve(versions)
+        if versions != {key: runtime(key) for key in BUILDS}:
+            raise ValueError('Runtime changed during compilation diagnostic')
+        print('::notice title=Compilation curve::' + curve.replace(chr(10), '%0A'))
+        return
     results = {1: [], 100: []}
     for index, order in enumerate(ORDERS):
         for rows in ((1, 100) if index % 2 == 0 else (100, 1)):
