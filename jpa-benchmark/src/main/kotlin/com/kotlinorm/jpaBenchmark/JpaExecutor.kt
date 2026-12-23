@@ -17,7 +17,7 @@ class JpaExecutor : BenchmarkExecutor {
     override fun init(dataSource: DataSource) {
         registry = StandardServiceRegistryBuilder().applySettings(mapOf(
             "hibernate.connection.datasource" to dataSource,
-            "hibernate.dialect" to "org.hibernate.dialect.MySQLDialect",
+            // Resolve the dialect from JDBC metadata during factory creation.
             "hibernate.hbm2ddl.auto" to "validate",
             "hibernate.show_sql" to false,
             "hibernate.format_sql" to false,

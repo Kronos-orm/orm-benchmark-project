@@ -11,9 +11,18 @@ import com.kotlinorm.mybatisBenchmark.MybatisExecutor;
 /** Fixed local endpoint: no route to a user's existing database is accepted. */
 public final class DataSourceHelper {
     public static final String DATABASE = "orm_benchmark_040";
-    public static final int PORT = 13307;
+    // Select a known fixture, never accept arbitrary URLs for destructive seed/reset operations.
+    public static final boolean POSTGRES = switch (System.getenv().getOrDefault("ORM_DB", "mysql")) {
+        case "mysql" -> false;
+        case "postgres" -> true;
+        default -> throw new IllegalArgumentException("Unsupported ORM_DB");
+    };
+    public static final int PORT = POSTGRES ? 15432 : 13307;
+    private static final String ENDPOINT = (POSTGRES ? "jdbc:postgresql:" : "jdbc:mysql:") + "//127.0.0.1:" + PORT + "/" + DATABASE;
     public static final long HOUSEKEEPING_INTERVAL_MILLIS = java.util.concurrent.TimeUnit.DAYS.toMillis(1);
-    public static final String URL = "jdbc:mysql://127.0.0.1:13307/" + DATABASE
+    public static final String URL = POSTGRES
+        ? ENDPOINT + "?sslmode=disable&prepareThreshold=1&preparedStatementCacheQueries=256&reWriteBatchedInserts=false"
+        : ENDPOINT
         + "?useSSL=false&allowPublicKeyRetrieval=true&useServerPrepStmts=true"
         + "&cachePrepStmts=true&prepStmtCacheSize=256&prepStmtCacheSqlLimit=2048"
         + "&rewriteBatchedStatements=false&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true";
@@ -29,7 +38,7 @@ public final class DataSourceHelper {
             try (var connection = pool.getConnection()) {
                 if (!connection.getCatalog().equals(DATABASE)) throw new IllegalStateException("Unexpected catalog");
                 String jdbcUrl = connection.getMetaData().getURL();
-                if (!jdbcUrl.startsWith("jdbc:mysql://127.0.0.1:13307/" + DATABASE + "?")) throw new IllegalStateException("Endpoint guard rejected connection");
+                if (!jdbcUrl.equals(ENDPOINT) && !jdbcUrl.startsWith(ENDPOINT + "?")) throw new IllegalStateException("Endpoint guard rejected connection");
             }
             return pool;
         } catch (Throwable failure) {
@@ -43,7 +52,7 @@ public final class DataSourceHelper {
         DruidDataSource pool = new DruidDataSource();
         pool.setUrl(URL);
         pool.setUsername("orm_benchmark");
-        pool.setDriverClassName("com.mysql.cj.jdbc.Driver");
+        pool.setDriverClassName(POSTGRES ? "org.postgresql.Driver" : "com.mysql.cj.jdbc.Driver");
         pool.setInitialSize(1); pool.setMinIdle(1); pool.setMaxActive(1);
         pool.setMaxWait(30_000);
         pool.setDefaultAutoCommit(true);

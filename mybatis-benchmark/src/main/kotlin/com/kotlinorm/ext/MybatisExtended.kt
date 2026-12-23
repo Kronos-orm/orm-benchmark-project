@@ -97,7 +97,7 @@ class MybatisExtended : ExtendedExecutor {
         val graphs = ArrayList<ParentGraph>()
         var children = ArrayList<ChildRow>()
         for (row in mapper.joined(first, end)) {
-            // Append each parent once and retain all children in the order returned by MySQL.
+            // Append each parent once and retain all children in the order returned by the database.
             if (graphs.lastOrNull()?.parent?.id != row.id) {
                 children = ArrayList()
                 graphs.add(ParentGraph(ParentRow(row.id, row.name), children))

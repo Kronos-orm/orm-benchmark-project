@@ -4,9 +4,9 @@ import com.kotlinorm.ChildRow
 import com.kotlinorm.ExtendedExecutor
 import com.kotlinorm.ParentGraph
 import com.kotlinorm.ParentRow
+import com.kotlinorm.jimmerBenchmark.benchmarkDialect
 import org.babyfish.jimmer.kt.new
 import org.babyfish.jimmer.sql.ast.mutation.SaveMode
-import org.babyfish.jimmer.sql.dialect.MySqlDialect
 import org.babyfish.jimmer.sql.kt.KSqlClient
 import org.babyfish.jimmer.sql.kt.ast.expression.*
 import org.babyfish.jimmer.sql.kt.fetcher.newFetcher
@@ -32,7 +32,7 @@ class JimmerExtended : ExtendedExecutor {
         this.source = source
         client = newKSqlClient {
             setConnectionManager(ConnectionManager.simpleConnectionManager(source))
-            setDialect(MySqlDialect())
+            setDialect(benchmarkDialect())
             setCaches { /* Deliberately no result or association cache. */ }
             setDefaultListBatchSize(100)
             setExplicitBatchEnabled(true)

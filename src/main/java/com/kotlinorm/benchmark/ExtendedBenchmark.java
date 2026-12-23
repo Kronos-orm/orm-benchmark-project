@@ -104,8 +104,10 @@ public class ExtendedBenchmark {
                     long batches=events.stream().filter(e->"addBatch".equals(e.get("kind"))).count();
                     long commits=events.stream().filter(e->"connection.commit".equals(e.get("kind"))).count();
                     System.out.printf("AUDIT %s %d %d %d%n",op,sql,batches,commits);
-                    if(audit.liveConnections()!=0 || sql==0 || (!read && commits!=1) ||
-                       (op.equals("join") && sql!=1) || (op.equals("batch") && batches!=100 && sql!=1))
+                    // Page, seek and JOIN each use one round trip. Only the two-stage load may issue two queries.
+                    if(audit.liveConnections()!=0 || sql!=(op.equals("load") ? 2 : 1) ||
+                        commits!=(read ? 0 : 1) || batches!=(op.equals("batch") ? 100 : 0) ||
+                        events.stream().anyMatch(e -> "connection.rollback".equals(e.get("kind"))))
                         throw new IllegalStateException("Invalid execution "+op);
                 }
             }

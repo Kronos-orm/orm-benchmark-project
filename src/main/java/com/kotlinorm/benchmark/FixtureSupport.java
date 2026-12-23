@@ -12,9 +12,20 @@ public final class FixtureSupport {
     public static final long SEED = 2026102704L;
     public static final List<String> COLUMNS = List.of("id", "uid", "name", "age", "sex", "height", "weight", "score", "salary", "birthday", "email", "address", "comment", "version", "deleted", "create_time", "update_time");
     public static final List<String> PROPERTIES = List.of("id", "uid", "name", "age", "sex", "height", "weight", "score", "salary", "birthday", "email", "address", "comment", "version", "deleted", "createTime", "updateTime");
-    public static final String SELECT_COLUMNS = String.join(", ", COLUMNS.stream().map(c -> "`" + c + "`").toList());
+    private static final String QUOTE = DataSourceHelper.POSTGRES ? "\"" : "`";
+    public static final String SELECT_COLUMNS = String.join(", ", COLUMNS.stream().map(c -> QUOTE + c + QUOTE).toList());
     public static final String INSERT_SQL = "INSERT INTO tb_user (" + SELECT_COLUMNS + ") VALUES (" + String.join(",", Collections.nCopies(17, "?")) + ")";
-    public static final String DDL = """
+    // Use native types with the same logical width as the JDBC bindings, including float4 and bytea.
+    public static final String DDL = DataSourceHelper.POSTGRES ? """
+        CREATE TABLE tb_user (
+          id INT NOT NULL PRIMARY KEY, uid BIGINT NOT NULL, name VARCHAR(64) NOT NULL,
+          age INT NOT NULL, sex BOOLEAN NOT NULL, height REAL NOT NULL, weight REAL NOT NULL,
+          score DOUBLE PRECISION NOT NULL, salary DECIMAL(18,2) NOT NULL, birthday DATE NOT NULL,
+          email VARCHAR(128) NOT NULL, address VARCHAR(160) NOT NULL, comment BYTEA NOT NULL,
+          version INT NOT NULL, deleted BOOLEAN NOT NULL,
+          create_time TIMESTAMP(3) NOT NULL, update_time TIMESTAMP(3) NOT NULL
+        )
+        """ : """
         CREATE TABLE tb_user (
           id INT NOT NULL PRIMARY KEY, uid BIGINT NOT NULL, name VARCHAR(64) NOT NULL,
           age INT NOT NULL, sex TINYINT(1) NOT NULL, height FLOAT NOT NULL, weight FLOAT NOT NULL,
@@ -58,6 +69,12 @@ public final class FixtureSupport {
                 if (count % 1000 != 0) insert.executeBatch();
                 connection.commit();
             } catch (Throwable failure) { connection.rollback(); throw failure; }
+        }
+        // New PostgreSQL tables lack planner statistics until the first auto-analyze.
+        if (DataSourceHelper.POSTGRES && count > 0) {
+            try (Connection connection = source.getConnection(); Statement statement = connection.createStatement()) {
+                statement.execute("ANALYZE tb_user");
+            }
         }
         requireCount(source, count);
     }

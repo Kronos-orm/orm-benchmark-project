@@ -56,7 +56,7 @@ class JpaExtended : ExtendedExecutor {
     override fun init(source: DataSource) {
         registry = StandardServiceRegistryBuilder().applySettings(mapOf(
             "hibernate.connection.datasource" to source,
-            "hibernate.dialect" to "org.hibernate.dialect.MySQLDialect",
+            // Resolve the dialect from JDBC metadata during factory creation.
             "hibernate.hbm2ddl.auto" to "validate",
             "hibernate.cache.use_second_level_cache" to false,
             "hibernate.cache.use_query_cache" to false,

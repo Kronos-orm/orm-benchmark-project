@@ -6,11 +6,19 @@ import com.kotlinorm.jimmerBenchmark.pojo.*
 import org.babyfish.jimmer.kt.new
 import org.babyfish.jimmer.sql.ast.mutation.SaveMode
 import org.babyfish.jimmer.sql.dialect.MySqlDialect
+import org.babyfish.jimmer.sql.dialect.PostgresDialect
 import org.babyfish.jimmer.sql.kt.KSqlClient
 import org.babyfish.jimmer.sql.kt.ast.expression.*
 import org.babyfish.jimmer.sql.kt.newKSqlClient
 import org.babyfish.jimmer.sql.runtime.ConnectionManager
 import javax.sql.DataSource
+
+/** Select once at client creation, before JMH starts timing SQL execution. */
+internal fun benchmarkDialect() = when (val db = System.getenv("ORM_DB")) {
+    "postgres" -> PostgresDialect()
+    "mysql", null -> MySqlDialect()
+    else -> error("Unsupported ORM_DB: $db")
+}
 
 class JimmerBenchmark : BenchmarkExecutor {
     private lateinit var dataSource: DataSource
@@ -21,7 +29,7 @@ class JimmerBenchmark : BenchmarkExecutor {
         this.dataSource = dataSource
         client = newKSqlClient {
             setConnectionManager(ConnectionManager.simpleConnectionManager(dataSource))
-            setDialect(MySqlDialect())
+            setDialect(benchmarkDialect())
             setCaches { /* No entity, association or property caches are configured. */ }
             setScalarProvider(User::comment, ByteArrayScalarProvider())
         }

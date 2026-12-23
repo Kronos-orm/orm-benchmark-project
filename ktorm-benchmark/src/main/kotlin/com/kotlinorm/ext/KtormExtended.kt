@@ -75,7 +75,7 @@ class KtormExtended : ExtendedExecutor {
     /**
      * Materialize both sides in a single ordered statement. Ktorm's column labels
      * disambiguate the two id and name columns. The ordered map preserves parent
-     * order while each child list retains the encounter order from MySQL.
+     * order while each child list retains the encounter order from the database.
      */
     override fun join(first: Int, end: Int): List<ParentGraph> {
         val groups = linkedMapOf<ParentRow, MutableList<ChildRow>>()

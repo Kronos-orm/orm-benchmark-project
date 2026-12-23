@@ -18,7 +18,7 @@ on:
         description: Build only, correctness, pilot, or explicitly released formal matrix
         default: build
         type: choice
-        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect, stages, write-ab, extended, compilation, extended-profile]
+        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect, stages, write-ab, extended, compilation, extended-profile, postgres]
       producer_run_id:
         description: Original pilot run ID for formal reuse or read-only audited diagnostics
         default: ''
@@ -38,7 +38,7 @@ env:
 
 jobs:
   resolve:
-    if: inputs.mode != 'extended-profile' && inputs.mode != 'compilation' && inputs.mode != 'extended' && inputs.mode != 'stages' && inputs.mode != 'write-ab' && inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
+    if: inputs.mode != 'postgres' && inputs.mode != 'extended-profile' && inputs.mode != 'compilation' && inputs.mode != 'extended' && inputs.mode != 'stages' && inputs.mode != 'write-ab' && inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.freeze.outputs.sha }}
@@ -255,10 +255,11 @@ jobs:
           PY
 
   extended:
-    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'extended' || inputs.mode == 'extended-profile')
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'extended' || inputs.mode == 'extended-profile' || inputs.mode == 'postgres')
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
+      ORM_DB: ${{ inputs.mode == 'postgres' && 'postgres' || 'mysql' }}
       EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
       PILOT_ID: ${{ inputs.producer_run_id }}
       PROFILE_DIR: ${{ github.workspace }}/private-profile
@@ -299,11 +300,18 @@ jobs:
           git archive HEAD | tar -x -C "$PROFILE_DIR/previous"
           cd "$PROFILE_DIR/previous"
           ./gradlew --no-daemon --max-workers=2 --refresh-dependencies --no-build-cache --write-locks -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" -Pkotlin.compiler.execution.strategy=in-process classes writeRuntimeClasspath
+      - name: Start disposable PostgreSQL
+        if: inputs.mode == 'postgres'
+        run: python3 -B scripts/ci_postgres.py start
+      - name: Validate and measure single-table queries and inserts
+        if: inputs.mode == 'postgres'
+        run: python3 -B scripts/base_matrix.py
       - name: Start disposable MySQL
+        if: inputs.mode != 'postgres'
         run: python3 -B scripts/ci_mysql.py start --image "$MYSQL_IMAGE"
       - if: inputs.mode == 'extended-profile'
         run: python3 -B scripts/profile_extended.py
-      - if: inputs.mode == 'extended'
+      - if: inputs.mode == 'extended' || inputs.mode == 'postgres'
         run: python3 -B scripts/extended.py measure
       - if: inputs.mode == 'extended'
         run: python3 -B scripts/extended.py paired
@@ -311,7 +319,11 @@ jobs:
         if: always()
         run: |
           trap 'rm -rf -- "$PROFILE_DIR" "$RUNNER_TEMP/benchmark-private"' EXIT
-          python3 -B scripts/ci_mysql.py stop
+          if [[ "$ORM_DB" == postgres ]]; then
+            python3 -B scripts/ci_postgres.py stop
+          else
+            python3 -B scripts/ci_mysql.py stop
+          fi
 
   stages:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'stages'

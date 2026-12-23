@@ -18,6 +18,7 @@ dependencies {
     implementation(project(":ktorm-benchmark"))
     implementation(project(":mybatis-benchmark"))
     implementation(libs.driver.jdbc.mysql)
+    runtimeOnly(libs.driver.jdbc.postgresql)
     implementation(libs.druid)
     implementation(libs.jmh.core)
     annotationProcessor(libs.jmh.generator)

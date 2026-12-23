@@ -17,7 +17,7 @@ class User(
     var name: String = "",
     @Column(name = "age")
     var age: Int = 0,
-    @Column(name = "sex", columnDefinition = "TINYINT(1)")
+    @Column(name = "sex")
     var sex: Boolean = false,
     @Column(name = "height")
     var height: Float = 0f,
@@ -37,7 +37,7 @@ class User(
     var comment: ByteArray = byteArrayOf(),
     @Column(name = "version")
     var version: Int = 0,
-    @Column(name = "deleted", columnDefinition = "TINYINT(1)")
+    @Column(name = "deleted")
     var deleted: Boolean = false,
     @Column(name = "create_time")
     var createTime: LocalDateTime = LocalDateTime.of(2020, 1, 1, 0, 0),

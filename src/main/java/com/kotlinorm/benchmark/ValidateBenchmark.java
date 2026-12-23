@@ -104,7 +104,11 @@ public final class ValidateBenchmark {
         while (matcher.find()) {
             String token = matcher.group();
             char first = token.charAt(0);
-            if (first == '\'' || first == '"') {
+            if (first == '"' && DataSourceHelper.POSTGRES) {
+                // Double-quoted PostgreSQL identifiers are case-sensitive, unlike unquoted names.
+                if (!token.matches("\"[A-Za-z_][A-Za-z0-9_$]*\"")) throw new IllegalStateException("Unexpected quoted identifier");
+                tokens.add(token.substring(1, token.length() - 1));
+            } else if (first == '\'' || first == '"') {
                 if (token.length() < 2 || token.charAt(token.length() - 1) != first) throw new IllegalStateException("Unclosed SQL literal");
                 tokens.add(token);
             } else if (first == '`') {
@@ -216,6 +220,22 @@ public final class ValidateBenchmark {
         result.put("ddl", FixtureSupport.DDL); result.put("seed", FixtureSupport.SEED);
         try (Connection c = pool.getConnection(); Statement statement = c.createStatement()) {
             result.put("driver", c.getMetaData().getDriverName() + " " + c.getMetaData().getDriverVersion());
+            if (DataSourceHelper.POSTGRES) {
+                result.put("postgresql", c.getMetaData().getDatabaseProductVersion());
+                for (String setting : List.of("server_version", "shared_buffers", "fsync", "synchronous_commit", "full_page_writes",
+                                               "transaction_isolation", "server_encoding", "TimeZone")) {
+                    try (ResultSet rs = statement.executeQuery("SHOW " + setting)) {
+                        if (!rs.next()) throw new IllegalStateException("Missing PostgreSQL setting " + setting);
+                        result.put(setting, rs.getString(1));
+                    }
+                }
+                // Locale belongs to the database catalog, independent of the server defaults.
+                try (ResultSet rs = statement.executeQuery("SELECT datcollate FROM pg_database WHERE datname=current_database()")) {
+                    if (!rs.next()) throw new IllegalStateException("Missing PostgreSQL collation");
+                    result.put("lc_collate", rs.getString(1));
+                }
+                return result;
+            }
             result.put("mysql", c.getMetaData().getDatabaseProductVersion());
             for (String variable : List.of("version", "innodb_buffer_pool_size", "innodb_flush_log_at_trx_commit", "sync_binlog", "log_bin", "transaction_isolation", "character_set_server", "collation_server", "sql_mode", "time_zone")) {
                 try (ResultSet rs = statement.executeQuery("SHOW VARIABLES LIKE '" + variable + "'")) {
