@@ -283,10 +283,18 @@ jobs:
         env:
           KRONOS_CANDIDATE_REPO: ${{ github.workspace }}/private-profile/runtime-bundle/candidate
         run: |
-          ./gradlew --no-daemon --max-workers=2 --write-locks -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" -Pkotlin.compiler.execution.strategy=in-process classes writeRuntimeClasspath > "$PROFILE_DIR/build.log" 2>&1 || {
-            grep -E '(^e: |error: |^> |^Caused by:)' "$PROFILE_DIR/build.log" | head -22 | cut -c1-320 | while read -r line; do echo "::error title=Compile::$line"; done
+          # Retry dependency transport only, before starting a database or collecting samples.
+          for attempt in 1 2; do
+            if ./gradlew --no-daemon --max-workers=2 --write-locks -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" -Pkotlin.compiler.execution.strategy=in-process classes writeRuntimeClasspath > "$PROFILE_DIR/build.log" 2>&1; then
+              exit 0
+            fi
+            if [[ "$attempt" == 1 ]] && grep -Eiq 'could not (GET|HEAD)|timed out|connection reset|status code (429|5[0-9]{2})|remote host terminated|temporary failure in name resolution' "$PROFILE_DIR/build.log"; then
+              sleep 4
+              continue
+            fi
+            grep -E '(^e: |error: |^[[:space:]]*> |^Caused by:|^Execution failed)' "$PROFILE_DIR/build.log" | head -22 | sed -E 's@https?://[^[:space:]]+@[resource]@g' | cut -c1-320 | while read -r line; do echo "::error title=Compile::$line"; done
             exit 1
-          }
+          done
       - name: Recreate the previous adapter classpath for paired reads
         if: inputs.mode == 'extended' || inputs.mode == 'screen' || inputs.mode == 'dual'
         env:
