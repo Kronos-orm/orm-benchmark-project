@@ -324,6 +324,19 @@ jobs:
         run: python3 -B scripts/extended.py measure
       - if: inputs.mode == 'extended' || inputs.mode == 'dual'
         run: python3 -B scripts/extended.py paired
+      - name: Measure supplementary lookups, filtering and grouping
+        if: inputs.mode == 'dual'
+        run: python3 -B scripts/supplement.py
+      - name: Extract numeric observations and audit before destroying credentials
+        if: inputs.mode == 'dual'
+        run: python3 -B scripts/benchmark_report.py export
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.mode == 'dual'
+        with:
+          name: benchmark-shard-${{ matrix.engine }}
+          path: private-profile/publication/${{ matrix.engine }}.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Destroy temporary database, recordings and private logs
         if: always()
         run: |
@@ -333,6 +346,81 @@ jobs:
           else
             python3 -B scripts/ci_mysql.py stop
           fi
+
+  benchmark-report:
+    needs: extended
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'dual'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
+      PROFILE_DIR: ${{ github.workspace }}/private-profile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: benchmark-shard-*
+          merge-multiple: true
+          path: shards
+      - run: python3 -B scripts/benchmark_report.py merge
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: benchmark-report
+          path: report/benchmark.json
+          if-no-files-found: error
+
+  # No checkout, adapter, credentials from a database or repository code in the write job.
+  publish-report:
+    needs: benchmark-report
+    if: >-
+      github.repository == 'Kronos-orm/orm-benchmark-project' &&
+      github.event_name == 'workflow_dispatch' && inputs.mode == 'dual' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/postgres-orm-050')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: benchmarkresult
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: benchmark-report
+          path: publication
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
+        with:
+          script: |
+            const fs = require('node:fs')
+            const content = fs.readFileSync('publication/benchmark.json', 'utf8')
+            const data = JSON.parse(content)
+            if (content.length > 900000 || data.schemaVersion !== 1 ||
+                data.run !== process.env.GITHUB_RUN_ID || data.benchmark !== context.sha ||
+                data.candidate !== process.env.EXPECTED_KRONOS_SHA) throw new Error('Wrong benchmark artifact')
+            const git = github.rest.git
+            const ref = 'heads/benchmarkresult'
+            const path = 'benchmark.json'
+            const tip = await git.getRef({...context.repo, ref}).catch(error => {
+              if (error.status !== 404) throw error
+              return null
+            })
+            const parent = tip?.data.object.sha
+            if (parent) {
+              const file = await github.rest.repos.getContent({...context.repo, ref: parent, path})
+              const old = JSON.parse(Buffer.from(file.data.content, 'base64').toString())
+              if (BigInt(old.run) >= BigInt(data.run)) return core.info('A newer result is already available')
+            }
+            const tree = await git.createTree({...context.repo, tree: [{path, type: 'blob', mode: '100644', content}]})
+            const commit = await git.createCommit({...context.repo, tree: tree.data.sha,
+              message: 'Publish validated dual benchmark ' + data.run, parents: parent ? [parent] : []})
+            if (parent) await git.updateRef({...context.repo, ref, sha: commit.data.sha, force: false})
+            else await git.createRef({...context.repo, ref: 'refs/' + ref, sha: commit.data.sha})
+            core.info('Published benchmarkresult ' + commit.data.sha)
 
   stages:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'stages'
