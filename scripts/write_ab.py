@@ -15,8 +15,8 @@ from secret_audit import verify_receipt
 ROOT = Path(os.environ['PROFILE_DIR']).resolve()
 BENCHMARK = '1f344a48607f5746b7417b4ba33d1a57bdcccfc7'
 BUILDS = {
-    'A': ('51053500334', '382985149fd1a3748ca2cfa40710648a0c7ceef2'),
-    'B': ('51064914306', '0056ff0b9873d42fb5c60764076d90b63d4ffe2a'),
+    'A': ('51064914306', '0056ff0b9873d42fb5c60764076d90b63d4ffe2a'),
+    'B': ('51220787528', '0dfe16f71b1e6c678df47cd4a006fc384098d384'),
     'C': (os.environ['CANDIDATE_RUN_ID'], os.environ['EXPECTED_KRONOS_SHA']),
 }
 # Each version runs first, middle and last twice. Adjacent blocks reverse order.
@@ -90,7 +90,7 @@ def sample(key, block, rows, manifest):
         raise ValueError('Unexpected experiment settings')
     if len(samples) != MEASURE or not all(math.isfinite(v) and v > 0 for v in samples):
         raise ValueError('Incomplete transaction observations')
-    return fmean(samples)
+    return fmean(samples), median(samples), sorted(samples)[94]
 
 
 def report(results):
@@ -119,24 +119,24 @@ def report(results):
 
 
 def read_curve(versions):
-    """Keep identical fork setup and vary only the observed time window, without probes.
+    """Keep identical fork setup and vary only the observed time window, with JMH compiler counters.
 
     The first three measured seconds follow the pilot warmup. Compare them to the final
     three in the same JVM so startup costs are visible without pooling different runners.
     """
     lines = ['Scalar microseconds/op after 2s warmup: first 3s / final 3s of 12s']
     java = Path(os.environ['JAVA_HOME']) / 'bin/java'
-    for rows, order in [(1, 'BCJ'), (100, 'JCB')]:
+    for repeat, rows, order in [(0,1,'BCJ'), (0,100,'JCB'), (1,100,'BCJ'), (1,1,'JCB')]:
         for label in order:
             key = 'C' if label == 'J' else label
             bundle = ROOT / key / 'runtime-bundle'
             cp = os.pathsep.join(str(bundle / entry) for entry in versions[key]['runtimeClasspathRelative'])
-            stem = ROOT / f'read-{rows}-{label}'
+            stem = ROOT / f'read-{repeat}-{rows}-{label}'
             orm = 'Jimmer' if label == 'J' else 'Kronos'
             args = [java, '-cp', cp, 'org.openjdk.jmh.Main', '^com[.]kotlinorm[.]benchmark[.]ReadBenchmark[.]query$',
                     '-f','1','-foe','true','-t','1','-jvm',java,'-jvmArgs',' '.join(ci.JVM_ARGS),
                     '-rf','json','-rff',stem.with_suffix('.json'),'-bm','avgt','-tu','us',
-                    '-wi','2','-w','1s','-i','12','-r','1s','-p','orm='+orm,'-p','projection=scalar',
+                    '-prof','comp','-wi','2','-w','1s','-i','12','-r','1s','-p','orm='+orm,'-p','projection=scalar',
                     '-p','access=uniform','-p','tableRows=100000','-p',f'resultRows={rows}']
             if ci.run(args, stem.with_suffix('.log'), ROOT):
                 raise RuntimeError('Scalar diagnostic failed')
@@ -144,7 +144,38 @@ def read_curve(versions):
             values, = result['primaryMetric']['rawData']
             if len(values)!=12 or not all(math.isfinite(v) and v>0 for v in values):
                 raise ValueError('Incomplete scalar curve')
-            lines.append(f'{rows} {label}: {fmean(values[:3]):.3f} / {fmean(values[-3:]):.3f}')
+            # JMH compiler profiler counts global compiler thread time in milliseconds.
+            # It includes driver and harness compilation and is not elapsed latency.
+            metric = result['secondaryMetrics'].get('compiler.time.measurement', {})
+            compile_ms = metric.get('score', -1)
+            lines.append(f'{repeat} {rows} {label}: {fmean(values[:3]):.3f} / {fmean(values[-3:]):.3f} comp_ms={compile_ms:.1f}')
+    return chr(10).join(lines)
+
+
+def write_stages(versions):
+    """Instrument only separate diagnostic JVMs after all uninstrumented transactions finish."""
+    java = Path(os.environ['JAVA_HOME']) / 'bin'
+    flag = '--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED'
+    classes = ROOT/'classes'
+    classes.mkdir()
+    def cp(key):
+        return os.pathsep.join(str(ROOT/key/'runtime-bundle'/x) for x in versions[key]['runtimeClasspathRelative'])
+    def invoke(args, name):
+        log=ROOT/(name+'.log')
+        if ci.run(args,log,ROOT):
+            raise RuntimeError(name)
+        return log.read_text()
+    invoke([java/'javac',flag,'-proc:none','-cp',cp('C'),'-d',classes,'scripts/ReadStages.java'],'compile')
+    (ROOT/'manifest').write_text('Premain-Class: ReadStages'+chr(10))
+    jar=ROOT/'timing.jar'
+    invoke([java/'jar','cfm',jar,ROOT/'manifest','-C',classes,'.'],'pack')
+    lines=['Single insert mean/p50/p95 ns: execute, commit, remainder']
+    for i,key in enumerate('ABCCBA'):
+        log=invoke([java/'java',flag,*ci.JVM_ARGS,'-javaagent:'+str(jar),'-cp',str(jar)+os.pathsep+cp(key),
+                    'ReadStages','write'],'tx'+str(i))
+        data=re.findall(r'^TX ([0-9]+ [0-9]+ [0-9]+)$',log,re.M)
+        if len(data)!=3: raise ValueError('Missing stage')
+        lines.append(key+' '+', '.join(data))
     return chr(10).join(lines)
 
 
@@ -159,7 +190,7 @@ def record():
     for index, order in enumerate(ORDERS):
         for rows in ((1, 100) if index % 2 == 0 else (100, 1)):
             results[rows].append({k: sample(k, index, rows, versions[k]) for k in order})
-    curve = read_curve(versions)
+    curve = read_curve(versions) + chr(10) + write_stages(versions)
     if versions != {key: runtime(key) for key in BUILDS}:
         raise ValueError('Runtime changed during comparison')
     out = ROOT / 'summary'
@@ -169,7 +200,13 @@ def record():
                     executionWorkflowRunAttempt='1', executionStage='write-ab',
                     comparedBundles={k: v['bundleSha256'] for k, v in versions.items()})
     ci.write_json(out / 'build-manifest.json', manifest)
-    summary = report(results) + chr(10) + curve
+    # Keep the mean including stalls. Distinguish shifts in the typical transaction from long tails.
+    means = {n: [{k: v[0] for k, v in block.items()} for block in blocks] for n, blocks in results.items()}
+    tails = ['Median of six fork p50 / p95 (us)']
+    for n, blocks in results.items():
+        for k in BUILDS:
+            tails.append(f'{n} {k}: {median(b[k][1] for b in blocks):.3f} / {median(b[k][2] for b in blocks):.3f}')
+    summary = report(means) + chr(10) + chr(10).join(tails) + chr(10) + curve
     (out / 'writes.md').write_text(summary)
     subprocess.run([sys.executable, '-B', 'scripts/secret_audit.py', 'audit', out], check=True)
     verify_receipt(out, manifest, execution)
