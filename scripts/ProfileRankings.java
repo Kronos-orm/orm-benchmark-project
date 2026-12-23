@@ -71,7 +71,7 @@ class ProfileRankings {
                 RecordedEvent event = input.readEvent();
                 String type = event.getEventType().getName();
                 if(type.equals("jdk.Compilation")) {
-                    var method=event.getMethod("method");
+                    jdk.jfr.consumer.RecordedMethod method=event.getValue("method");
                     if(method!=null && method.getType().getName().startsWith("com.kotlinorm."))
                         compilation.merge(symbol(method.getType().getName())+"."+symbol(method.getName()),event.getDuration().toNanos(),Long::sum);
                     continue;
