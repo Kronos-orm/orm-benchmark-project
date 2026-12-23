@@ -291,8 +291,8 @@ jobs:
         if: inputs.mode == 'extended' || inputs.mode == 'dual'
         env:
           GH_TOKEN: ${{ github.token }}
-          PILOT_ID: '51272745066'
-          EXPECTED_KRONOS_SHA: f91e3316915bd2de8a5ba5bee397440c89ff553a
+          PILOT_ID: '51280146063'
+          EXPECTED_KRONOS_SHA: 6aa8967242ebc69407db728996515268ffe92791
           PROFILE_DIR: ${{ github.workspace }}/private-profile/baseline
         run: python3 -B scripts/extended.py recover
       - name: Isolate outputs and dependency caches for the baseline

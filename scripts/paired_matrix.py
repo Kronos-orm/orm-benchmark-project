@@ -10,7 +10,7 @@ from statistics import fmean, median
 import ci_experiment as ci
 from profile_kronos import JAVA, PRIVATE
 
-BASELINE = 'f91e3316915bd2de8a5ba5bee397440c89ff553a'
+BASELINE = '6aa8967242ebc69407db728996515268ffe92791'
 PACKAGE = 'com.kotlinorm.benchmark.'
 EXTENDED = PACKAGE + 'ExtendedBenchmark'
 BLOCKS = 5
