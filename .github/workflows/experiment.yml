@@ -319,7 +319,7 @@ jobs:
       - if: inputs.mode == 'extended-profile' || inputs.mode == 'pg-profile'
         env:
           PROFILE_READERS: ${{ github.ref_name == 'codex/single-profile-050' && '1' || '4' }}
-        run: python3 -B scripts/profile_extended.py
+        run: python3 -B scripts/supplement.py --audit-only
       - if: inputs.mode == 'extended' || inputs.mode == 'postgres' || inputs.mode == 'dual'
         run: python3 -B scripts/extended.py measure
       - if: inputs.mode == 'extended' || inputs.mode == 'dual'
