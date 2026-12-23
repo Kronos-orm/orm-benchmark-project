@@ -18,7 +18,7 @@ on:
         description: Build only, correctness, pilot, or explicitly released formal matrix
         default: build
         type: choice
-        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect]
+        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect, stages, write-ab]
       producer_run_id:
         description: Original pilot run ID for formal reuse or read-only audited diagnostics
         default: ''
@@ -38,7 +38,7 @@ env:
 
 jobs:
   resolve:
-    if: inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
+    if: inputs.mode != 'stages' && inputs.mode != 'write-ab' && inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.freeze.outputs.sha }}
@@ -249,6 +249,64 @@ jobs:
                   seen.add(key)
                   notice('Diagnostic '+str(len(seen)), lines[i:i+15])
           PY
+
+  stages:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'stages'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
+      PROFILE_DIR: ${{ github.workspace }}/private-profile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21.0.10+7.0.LTS'
+      - name: Recover and authenticate the original 48-cell pilot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/profile_kronos.py recover
+      - run: python3 -B scripts/profile_kronos.py verify
+      - name: Start disposable MySQL
+        run: python3 -B scripts/ci_mysql.py start --image "$MYSQL_IMAGE"
+      - run: python3 -B scripts/read_stages.py
+      - name: Destroy temporary database, recordings and private logs
+        if: always()
+        run: |
+          trap 'rm -rf -- "$PROFILE_DIR" "$RUNNER_TEMP/benchmark-private"' EXIT
+          python3 -B scripts/ci_mysql.py stop
+
+  write-ab:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'write-ab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
+      CANDIDATE_RUN_ID: ${{ inputs.producer_run_id }}
+      PROFILE_DIR: ${{ github.workspace }}/private-ab
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21.0.10+7.0.LTS'
+      - name: Recover and authenticate the original 48-cell pilot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/write_ab.py recover
+      - name: Start disposable MySQL
+        run: python3 -B scripts/ci_mysql.py start --image "$MYSQL_IMAGE"
+      - run: python3 -B scripts/write_ab.py record
+      - name: Destroy temporary database, recordings and private logs
+        if: always()
+        run: |
+          trap 'rm -rf -- "$PROFILE_DIR" "$RUNNER_TEMP/benchmark-private"' EXIT
+          python3 -B scripts/ci_mysql.py stop
 
   profile:
     # The regular producer is only needed if the original pilot artifacts have expired.
