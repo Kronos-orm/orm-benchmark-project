@@ -18,6 +18,7 @@ class ProfileRankings {
     private final Map<String, Long> cpu = new HashMap<>();
     private final Map<String, Long> classes = new HashMap<>();
     private final Map<String, Long> sites = new HashMap<>();
+    private final Map<String, Long> compilation = new HashMap<>(), locks = new HashMap<>();
     private int allocations;
     private final Map<String, Long> waits = new HashMap<>();
     private final Map<String, Integer> counts = new HashMap<>();
@@ -69,6 +70,17 @@ class ProfileRankings {
             while (input.hasMoreEvents()) {
                 RecordedEvent event = input.readEvent();
                 String type = event.getEventType().getName();
+                if(type.equals("jdk.Compilation")) {
+                    var method=event.getMethod("method");
+                    if(method!=null && method.getType().getName().startsWith("com.kotlinorm."))
+                        compilation.merge(symbol(method.getType().getName())+"."+symbol(method.getName()),event.getDuration().toNanos(),Long::sum);
+                    continue;
+                }
+                if(type.equals("jdk.ThreadPark") || type.equals("jdk.JavaMonitorEnter")){
+                    var path=stack(event,target);
+                    if(!path.isEmpty()) locks.merge(site(path),event.getDuration().toNanos(),Long::sum);
+                    continue;
+                }
                 if (!type.equals("jdk.SocketRead") && !type.equals("jdk.ExecutionSample") && !type.equals("jdk.ObjectAllocationSample")) continue;
                 List<String> frames = stack(event, target);
                 if (frames.isEmpty()) continue;
@@ -108,6 +120,8 @@ class ProfileRankings {
         if (!waits.isEmpty()) {
             out.append("Socket reads (ns) ").append(waits).append(" counts ").append(counts).append("\n");
         }
+        if(!locks.isEmpty()) ranking(out,"Contention ns",locks);
+        if(!compilation.isEmpty()) ranking(out,"Compilation ns",compilation);
         ranking(out, "CPU samples", cpu);
         ranking(out, "Estimated bytes by class", classes);
         ranking(out, "Estimated bytes by stack", sites);
