@@ -1,6 +1,7 @@
 package com.kotlinorm.ext;
 
 import com.kotlinorm.ChildRow;
+import com.kotlinorm.ChildCount;
 import com.kotlinorm.ExtendedExecutor;
 import com.kotlinorm.ParentGraph;
 import com.kotlinorm.ParentRow;
@@ -72,6 +73,81 @@ public final class JdbcExtended implements ExtendedExecutor {
                 return rows;
             }
         }
+    }
+
+    /** A primary-key miss must still execute the statement and close the empty result. */
+    @Override public ParentRow byId(int id) {
+        return withConnection(c -> {
+            try (var ps = c.prepareStatement(PARENTS + " WHERE id = ?")) {
+                ps.setInt(1, id);
+                try (var rs = ps.executeQuery()) {
+                    return rs.next() ? new ParentRow(rs.getInt(1), rs.getString(2)) : null;
+                }
+            }
+        });
+    }
+
+    /** Keep statement creation and binding inside the same timed boundary as the ORMs. */
+    @Override public List<ParentRow> byIds(List<Integer> ids) {
+        if (ids.isEmpty()) return List.of();
+        String markers = String.join(",", Collections.nCopies(ids.size(), "?"));
+        return withConnection(c -> {
+            try (var ps = c.prepareStatement(PARENTS + " WHERE id IN (" + markers + ") ORDER BY id")) {
+                for (int i = 0; i < ids.size(); i++) ps.setInt(i + 1, ids.get(i));
+                return parentResults(ps);
+            }
+        });
+    }
+
+    @Override public List<ParentRow> filtered(int first, int end, int offset, int size) {
+        return withConnection(c -> {
+            try (var ps = c.prepareStatement(PARENTS + RANGE + " ORDER BY id DESC LIMIT ? OFFSET ?")) {
+                ps.setInt(1, first);
+                ps.setInt(2, end);
+                ps.setInt(3, size);
+                ps.setInt(4, offset);
+                return parentResults(ps);
+            }
+        });
+    }
+
+    private static List<ParentRow> parentResults(PreparedStatement ps) throws SQLException {
+        try (var rs = ps.executeQuery()) {
+            var rows = new ArrayList<ParentRow>();
+            while (rs.next()) rows.add(new ParentRow(rs.getInt(1), rs.getString(2)));
+            return rows;
+        }
+    }
+
+    private static final String CHILD_RANGE = " FROM bench_child WHERE parent_id >= ? AND parent_id < ?";
+
+    @Override public long countChildren(int first, int end) {
+        return withConnection(c -> {
+            try (var ps = c.prepareStatement("SELECT COUNT(id)" + CHILD_RANGE)) {
+                ps.setInt(1, first);
+                ps.setInt(2, end);
+                try (var rs = ps.executeQuery()) {
+                    if (!rs.next()) throw new SQLException("COUNT returned no row");
+                    return rs.getLong(1);
+                }
+            }
+        });
+    }
+
+    /** Read every group in deterministic database order, including its 64-bit count. */
+    @Override public List<ChildCount> grouped(int first, int end) {
+        String sql = "SELECT parent_id, COUNT(id)" + CHILD_RANGE + " GROUP BY parent_id ORDER BY parent_id";
+        return withConnection(c -> {
+            try (var ps = c.prepareStatement(sql)) {
+                ps.setInt(1, first);
+                ps.setInt(2, end);
+                try (var rs = ps.executeQuery()) {
+                    var rows = new ArrayList<ChildCount>();
+                    while (rs.next()) rows.add(new ChildCount(rs.getInt(1), rs.getLong(2)));
+                    return rows;
+                }
+            }
+        });
     }
 
     @Override public List<ParentRow> page(int offset, int size) {

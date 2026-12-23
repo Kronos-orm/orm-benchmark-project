@@ -1,5 +1,6 @@
 package com.kotlinorm.ext
 
+import com.kotlinorm.ChildCount
 import com.kotlinorm.ChildRow
 import com.kotlinorm.ExtendedExecutor
 import com.kotlinorm.ParentGraph
@@ -7,12 +8,15 @@ import com.kotlinorm.ParentRow
 import org.ktorm.database.Database
 import org.ktorm.database.SqlDialect
 import org.ktorm.dsl.*
+import org.ktorm.expression.AggregateExpression
+import org.ktorm.expression.AggregateType
 import org.ktorm.expression.ArgumentExpression
 import org.ktorm.expression.QueryExpression
 import org.ktorm.expression.SqlFormatter
 import org.ktorm.logging.NoOpLogger
 import org.ktorm.schema.BaseTable
 import org.ktorm.schema.IntSqlType
+import org.ktorm.schema.LongSqlType
 import org.ktorm.schema.int
 import org.ktorm.schema.varchar
 import javax.sql.DataSource
@@ -106,6 +110,42 @@ class KtormExtended : ExtendedExecutor {
             .where { Children.parentId inList ids }.orderBy(Children.parentId.asc(), Children.id.asc())
             .map { Children.createEntity(it) }.groupBy { it.parentId }
         return parents.map { ParentGraph(it, children[it.id].orEmpty()) }
+    }
+
+    /** Read both columns on a hit and return null for an empty result. */
+    override fun byId(id: Int): ParentRow? = database.from(Parents)
+        .select(Parents.columns).where { Parents.id eq id }
+        .map { Parents.createEntity(it) }.singleOrNull()
+
+    /** Database membership and ordering determine the rows, independent of input order. */
+    override fun byIds(ids: List<Int>): List<ParentRow> = database.from(Parents)
+        .select(Parents.columns).where { Parents.id inList ids }
+        .orderBy(Parents.id.asc()).map { Parents.createEntity(it) }
+
+    /** Both the first row and a later page use the same parameterized SQL pagination. */
+    override fun filtered(first: Int, end: Int, offset: Int, size: Int): List<ParentRow> = database.from(Parents)
+        .select(Parents.columns).where { range(first, end) }
+        .orderBy(Parents.id.desc()).limit(offset, size).map { Parents.createEntity(it) }
+
+    private fun childRange(first: Int, end: Int) =
+        (Children.parentId greaterEq first) and (Children.parentId less end)
+
+    /** Ktorm count() uses IntSqlType. Read the native COUNT(*) as a Long without narrowing or SQL casts. */
+    private fun childCount() =
+        AggregateExpression(AggregateType.COUNT, argument = null, sqlType = LongSqlType).aliased("child_count")
+
+    override fun countChildren(first: Int, end: Int): Long {
+        val total = childCount()
+        return database.from(Children).select(total).where { childRange(first, end) }
+            .map { it[total]!! }.single()
+    }
+
+    /** Use one grouped query and read its labelled count alongside the parent key. */
+    override fun grouped(first: Int, end: Int): List<ChildCount> {
+        val total = childCount()
+        return database.from(Children).select(Children.parentId, total)
+            .where { childRange(first, end) }.groupBy(Children.parentId).orderBy(Children.parentId.asc())
+            .map { ChildCount(it[Children.parentId]!!, it[total]!!) }
     }
 
     override fun prepare(rows: List<ParentRow>) {

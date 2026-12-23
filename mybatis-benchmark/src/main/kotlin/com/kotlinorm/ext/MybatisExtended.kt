@@ -2,6 +2,7 @@ package com.kotlinorm.ext
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration
 import com.baomidou.mybatisplus.core.MybatisSqlSessionFactoryBuilder
+import com.kotlinorm.ChildCount
 import com.kotlinorm.ChildRow
 import com.kotlinorm.ExtendedExecutor
 import com.kotlinorm.ParentGraph
@@ -31,6 +32,41 @@ interface ParentChildMapper {
 
     @Select("SELECT id, name FROM bench_parent WHERE id > #{after} ORDER BY id ASC LIMIT #{size}")
     fun seek(@Param("after") after: Int, @Param("size") size: Int): List<ParentRow>
+
+    @Select("SELECT id, name FROM bench_parent WHERE id = #{id}")
+    fun byId(@Param("id") id: Int): ParentRow?
+
+    /** Keep missing IDs in the bound list. An empty input still executes one valid query. */
+    @Select("""<script>
+        SELECT id, name FROM bench_parent WHERE
+        <choose>
+            <when test="ids.size > 0">
+                id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </when>
+            <otherwise>1 = 0</otherwise>
+        </choose>
+        ORDER BY id ASC
+        </script>""")
+    fun byIds(@Param("ids") ids: List<Int>): List<ParentRow>
+
+    @Select("""
+        SELECT id, name FROM bench_parent WHERE id >= #{first} AND id < #{end}
+        ORDER BY id DESC LIMIT #{size} OFFSET #{offset}
+    """)
+    fun filtered(
+        @Param("first") first: Int, @Param("end") end: Int,
+        @Param("offset") offset: Int, @Param("size") size: Int
+    ): List<ParentRow>
+
+    @Select("SELECT COUNT(*) FROM bench_child WHERE parent_id >= #{first} AND parent_id < #{end}")
+    fun countChildren(@Param("first") first: Int, @Param("end") end: Int): Long
+
+    @Select("""
+        SELECT parent_id AS parentId, COUNT(*) AS count FROM bench_child
+        WHERE parent_id >= #{first} AND parent_id < #{end}
+        GROUP BY parent_id ORDER BY parent_id ASC
+    """)
+    fun grouped(@Param("first") first: Int, @Param("end") end: Int): List<ChildCount>
 
     @Select("""
         SELECT p.id, p.name, c.id AS childId, c.name AS childName
@@ -91,6 +127,17 @@ class MybatisExtended : ExtendedExecutor {
     override fun page(offset: Int, size: Int) = read { it.page(offset, size) }
 
     override fun seek(after: Int, size: Int) = read { it.seek(after, size) }
+
+    override fun byId(id: Int) = read { it.byId(id) }
+
+    override fun byIds(ids: List<Int>) = read { it.byIds(ids) }
+
+    override fun filtered(first: Int, end: Int, offset: Int, size: Int) =
+        read { it.filtered(first, end, offset, size) }
+
+    override fun countChildren(first: Int, end: Int) = read { it.countChildren(first, end) }
+
+    override fun grouped(first: Int, end: Int) = read { it.grouped(first, end) }
 
     /** The ordered join places each parent's children together, so fold them in a single pass. */
     override fun join(first: Int, end: Int): List<ParentGraph> = read { mapper ->

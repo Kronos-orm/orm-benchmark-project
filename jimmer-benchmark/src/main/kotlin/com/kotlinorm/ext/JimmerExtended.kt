@@ -1,5 +1,6 @@
 package com.kotlinorm.ext
 
+import com.kotlinorm.ChildCount
 import com.kotlinorm.ChildRow
 import com.kotlinorm.ExtendedExecutor
 import com.kotlinorm.ParentGraph
@@ -83,6 +84,46 @@ class JimmerExtended : ExtendedExecutor {
                 ChildRow(it.id, parent.id, it.name)
             })
         }
+
+    /** Always issue the primary key query, including for an absent parent. */
+    override fun byId(id: Int): ParentRow? =
+        client.createQuery(JimmerParent::class) {
+            where(table.id eq id)
+            select(table)
+        }.execute().singleOrNull()?.let { ParentRow(it.id, it.name) }
+
+    /** A single membership predicate lets SQL discard missing and duplicate keys. */
+    override fun byIds(ids: List<Int>): List<ParentRow> =
+        client.createQuery(JimmerParent::class) {
+            where(table.id valueIn ids)
+            orderBy(table.id.asc())
+            select(table)
+        }.execute().map { ParentRow(it.id, it.name) }
+
+    /** Apply the range and descending order before the server takes the requested window. */
+    override fun filtered(first: Int, end: Int, offset: Int, size: Int): List<ParentRow> =
+        client.createQuery(JimmerParent::class) {
+            where(table.id ge first, table.id lt end)
+            orderBy(table.id.desc())
+            select(table)
+        }.limit(size, offset.toLong()).execute().map { ParentRow(it.id, it.name) }
+
+    /** The generated parentId expression reads the foreign key without joining the parent table. */
+    override fun countChildren(first: Int, end: Int): Long =
+        client.createQuery(JimmerChild::class) {
+            where(table.parentId ge first, table.parentId lt end)
+            select(count(table.id))
+        }.execute().single()
+
+    /** Aggregate and order by the same foreign key on the server. */
+    override fun grouped(first: Int, end: Int): List<ChildCount> =
+        client.createQuery(JimmerChild::class) {
+            val parentId = table.parentId
+            where(parentId ge first, parentId lt end)
+            groupBy(parentId)
+            orderBy(parentId.asc())
+            select(parentId, count(table.id))
+        }.execute().map { ChildCount(it._1, it._2) }
 
     override fun prepare(rows: List<ParentRow>) {
         inserts = rows.map { row ->

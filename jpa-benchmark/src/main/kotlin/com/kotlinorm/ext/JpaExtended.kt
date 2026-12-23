@@ -1,5 +1,6 @@
 package com.kotlinorm.ext
 
+import com.kotlinorm.ChildCount
 import com.kotlinorm.ChildRow
 import com.kotlinorm.ExtendedExecutor
 import com.kotlinorm.ParentGraph
@@ -83,6 +84,43 @@ class JpaExtended : ExtendedExecutor {
     override fun seek(after: Int, size: Int): List<ParentRow> = factory.openSession().use { session ->
         session.createQuery("from JpaBenchParent p where p.id > :cursor order by p.id", JpaBenchParent::class.java)
             .setParameter("cursor", after).setMaxResults(size).resultList.map { ParentRow(it.id, it.name) }
+    }
+
+    /** A fresh session forces a primary-key lookup for both an existing and a missing row. */
+    override fun byId(id: Int): ParentRow? = factory.openSession().use { session ->
+        session.find(JpaBenchParent::class.java, id)?.let { ParentRow(it.id, it.name) }
+    }
+
+    /** Bind the complete key set, including misses, as one HQL collection parameter. */
+    override fun byIds(ids: List<Int>): List<ParentRow> = factory.openSession().use { session ->
+        session.createQuery("from JpaBenchParent p where p.id in (:ids) order by p.id", JpaBenchParent::class.java)
+            .setParameterList("ids", ids).resultList.map { ParentRow(it.id, it.name) }
+    }
+
+    /** Hibernate applies the row window through the active SQL dialect after filtering and sorting. */
+    override fun filtered(first: Int, end: Int, offset: Int, size: Int): List<ParentRow> =
+        factory.openSession().use { session ->
+            session.createQuery(
+                "from JpaBenchParent p where p.id >= :lo and p.id < :hi order by p.id desc",
+                JpaBenchParent::class.java
+            ).setParameter("lo", first).setParameter("hi", end)
+                .setFirstResult(offset).setMaxResults(size).resultList.map { ParentRow(it.id, it.name) }
+        }
+
+    override fun countChildren(first: Int, end: Int): Long = factory.openSession().use { session ->
+        session.createQuery(
+            "select count(c.id) from JpaBenchChild c where c.parentId >= :lo and c.parentId < :hi",
+            Long::class.javaObjectType
+        ).setParameter("lo", first).setParameter("hi", end).singleResult
+    }
+
+    /** Project the ordered server-side groups directly into the shared (Int, Long) result. */
+    override fun grouped(first: Int, end: Int): List<ChildCount> = factory.openSession().use { session ->
+        session.createQuery(
+            "select new com.kotlinorm.ChildCount(c.parentId, count(c.id)) from JpaBenchChild c " +
+                "where c.parentId >= :lo and c.parentId < :hi group by c.parentId order by c.parentId",
+            ChildCount::class.java
+        ).setParameter("lo", first).setParameter("hi", end).resultList
     }
 
     /** Hibernate removes duplicate roots from the fetch join. Collection ordering comes from @OrderBy. */

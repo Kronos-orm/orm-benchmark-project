@@ -1,5 +1,6 @@
 package com.kotlinorm.ext
 
+import com.kotlinorm.ChildCount
 import com.kotlinorm.ChildRow
 import com.kotlinorm.ExtendedExecutor
 import com.kotlinorm.Kronos
@@ -9,6 +10,7 @@ import com.kotlinorm.annotations.Cascade
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
 import com.kotlinorm.beans.task.KronosActionTask.Companion.merge
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
@@ -90,6 +92,32 @@ class KronosExtended : ExtendedExecutor {
             ParentGraph(ParentRow(parent.id, parent.name), children)
         }
     }
+
+    override fun byId(id: Int): ParentRow? =
+        BenchParent().map().where { it.id == id }.cascade(false)
+            .firstOrNull(wrapper)?.let { ParentRow(it.id, it.name) }
+
+    override fun byIds(ids: List<Int>): List<ParentRow> =
+        BenchParent().map().where { it.id in ids }.sortedBy { it.id }.cascade(false)
+            .toList(wrapper).map { ParentRow(it.id, it.name) }
+
+    override fun filtered(first: Int, end: Int, offset: Int, size: Int): List<ParentRow> =
+        BenchParent().map().where { it.id >= first && it.id < end }
+            .sortedByDescending { it.id }.skip(offset).take(size).cascade(false)
+            .toList(wrapper).map { ParentRow(it.id, it.name) }
+
+    /** COUNT(*) returns a single BIGINT even when no child matches. */
+    override fun countChildren(first: Int, end: Int): Long =
+        BenchChild().map { count().alias("childCount") }
+            .where { it.parentId >= first && it.parentId < end }.cascade(false)
+            .first<Long>(wrapper)
+
+    /** Group on the mapped parent_id column and read the aggregate by its projection alias. */
+    override fun grouped(first: Int, end: Int): List<ChildCount> =
+        BenchChild().map { [it.parentId, count().alias("childCount")] }
+            .where { it.parentId >= first && it.parentId < end }
+            .groupBy { it.parentId }.sortedBy { it.parentId }.cascade(false)
+            .toList(wrapper).map { ChildCount(it.parentId, checkNotNull(it.childCount)) }
 
     override fun prepare(rows: List<ParentRow>) {
         pending = rows.map { BenchParent(it.id, it.name) }

@@ -17,6 +17,16 @@ interface ExtendedExecutor : AutoCloseable {
     fun join(first: Int, end: Int): List<ParentGraph>
     /** Load the same graph via relationships or two set queries (second using IN). Return sorted by both ids. */
     fun load(first: Int, end: Int): List<ParentGraph>
+    /** One SELECT id,name FROM bench_parent WHERE id = ? for both hits and misses. */
+    fun byId(id: Int): ParentRow?
+    /** One SELECT id,name WHERE id IN (...) ORDER BY id, including nonexistent inputs. */
+    fun byIds(ids: List<Int>): List<ParentRow>
+    /** Filter id in [first,end), ORDER BY id DESC LIMIT size OFFSET offset in SQL. */
+    fun filtered(first: Int, end: Int, offset: Int, size: Int): List<ParentRow>
+    /** One server-side COUNT(*) or COUNT(id) over parent_id in [first,end) on bench_child. */
+    fun countChildren(first: Int, end: Int): Long
+    /** One SELECT parent_id,COUNT(*) or COUNT(id), same predicate GROUP BY parent_id ORDER BY parent_id. */
+    fun grouped(first: Int, end: Int): List<ChildCount>
     /** Prepare assigned-ID native inputs outside timing. */
     fun prepare(rows: List<ParentRow>)
     /** One transaction, one JDBC batch or multi-values statement; specify strategy in handoff. */
@@ -27,3 +37,6 @@ interface ExtendedExecutor : AutoCloseable {
     fun delete(first: Int, end: Int): Int
     override fun close()
 }
+
+/** One ordered group from a server-side COUNT. */
+data class ChildCount(val parentId: Int, val count: Long)
