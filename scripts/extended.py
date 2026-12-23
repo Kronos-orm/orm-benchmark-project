@@ -25,13 +25,15 @@ def main():
     base=[java,*ci.JVM_ARGS,'-cp',cp,target]
     if not invoke(base+['seed'],'seed'): raise RuntimeError('seed')
     valid=True
+    audits=[]
     for orm in orms:
         if not invoke(base+[orm],orm):
             valid=False
             continue
         audit=re.findall(r'^AUDIT (\w+ \d+ \d+ \d+)$',(root/(orm+'.log')).read_text(),re.M)
         if len(audit)!=7: raise ValueError(orm)
-        print('::notice title=Extended validation::'+orm+' '+'; '.join(audit))
+        audits.append(orm+' '+'; '.join(audit))
+    print('::notice title=Extended validation::'+'%0A'.join(audits))
     if not valid: raise RuntimeError('Adapter validation failed')
     report=[]
     for action,threads in [('read',1),('read',4),('write',1)]:
@@ -65,6 +67,23 @@ def paired():
     current=Path('build/runtime-classpath.txt')
     results=[]
     for n,order in enumerate(['BC','CB']):
+        # Alternate old and new JVMs with a fresh, identical fixture on every fork.
+        for key in order:
+            cp=(previous if key=='B' else current).read_text().strip()
+            name=f'base-{n}-{key}'
+            path=root/(name+'.json')
+            args=[java,'-cp',cp,'org.openjdk.jmh.Main','^com[.]kotlinorm[.]benchmark[.]ReadBenchmark[.]query$',
+                  '-foe','true','-t','1','-f','1','-jvm',java,'-jvmArgs',' '.join(ci.JVM_ARGS),
+                  '-p','orm=Kronos','-p','access=uniform','-p','tableRows=100000','-p','projection=scalar,map',
+                  '-p','resultRows=1,100','-wi','2','-w','1s','-i','9','-r','1s','-tu','us','-rf','json','-rff',path]
+            if not invoke(args,name): raise RuntimeError(name)
+            cells=ci.read_json(path)
+            if len(cells)!=4: raise ValueError(name)
+            for item in cells:
+                samples,=item['primaryMetric']['rawData']
+                if len(samples)!=9 or not all(math.isfinite(v) and v>0 for v in samples): raise ValueError(name)
+                op=item['params']['projection']+item['params']['resultRows']
+                results.append(f"{n} 1 {key} {op} {sum(samples[:3])/3:.3f} {sum(samples[-3:])/3:.3f}")
         for threads in [1,4]:
             for key in order:
                 cp=(previous if key=='B' else current).read_text().strip()
@@ -72,11 +91,11 @@ def paired():
                 path=root/(name+'.json')
                 args=[java,'-cp',cp,'org.openjdk.jmh.Main','^'+re.escape(target+'.read')+'$',
                       '-foe','true','-t',threads,'-f','1','-jvm',java,'-jvmArgs',' '.join(ci.JVM_ARGS),
-                      '-p','op=seek,join,load,page','-p','orm=Kronos','-wi','2','-w','1s','-i','9','-r','1s',
+                      '-p','op=join','-p','orm=Kronos','-wi','2','-w','1s','-i','9','-r','1s',
                       '-tu','us','-rf','json','-rff',path]
                 if not invoke(args,name): raise RuntimeError(name)
                 cells=ci.read_json(path)
-                if len(cells)!=4: raise ValueError(name)
+                if len(cells)!=1: raise ValueError(name)
                 for item in cells:
                     samples,=item['primaryMetric']['rawData']
                     if len(samples)!=9 or not all(math.isfinite(v) and v>0 for v in samples): raise ValueError(name)
