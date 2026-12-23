@@ -28,3 +28,11 @@ CI validates SQL and results, retains raw JSON/CSV and commands, verifies real-c
 协议记录在 `config/formal.json`。读取覆盖两种表规模、返回行数、投影和访问分布；写入计入逐行 INSERT 与 COMMIT，TRUNCATE、数据准备和校验在计时外。JDBC、驱动、连接池和数据库配置统一。
 
 报告由同一份统计数据生成 Markdown、图表和可下载证据。首页保留三个预先指定的关键场景，完整中英文结果按需打开；五个 block 的均值和区间保留全部样本。
+
+## Extended comparison
+
+Use the isolated `extended` workflow mode on this branch with the pinned 263db681a candidate. It recovers the authenticated seventh pilot Maven repository, builds all adapters, then seeds two separate tables in disposable MySQL. The original benchmark and formal schedule stay separate.
+
+The 66 cells cover six adapters, four read shapes at one and four threads, and three single-thread transactional mutations. Offset and keyset pages return the same 100 parents. JOIN and relationship loading return those parents and their 400 children. Kronos, Hibernate and Jimmer use mapped associations. JDBC, MyBatis and Ktorm assemble two set queries explicitly. Writes use an independent 100-row range without children. Only the batch case uses JDBC batching. The original 100-insert case still executes 100 individual statements.
+
+The audit proxy records executions, batch additions and commits before timing. The timed path uses the original pool settings with capacity raised to four. Read means use a single fork with two one-second warmups and three measured seconds. Each write fork uses five warmup and ten measured transactions with setup and readback outside timing. Treat results as exploratory.
