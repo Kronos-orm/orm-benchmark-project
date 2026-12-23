@@ -260,7 +260,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: ${{ fromJSON(inputs.mode == 'dual' && '["mysql","postgres"]' || inputs.mode == 'postgres' && '["postgres"]' || '["mysql"]') }}
+        engine: ${{ fromJSON((inputs.mode == 'dual' || inputs.mode == 'extended-profile') && '["mysql","postgres"]' || inputs.mode == 'postgres' && '["postgres"]' || '["mysql"]') }}
     timeout-minutes: 80
     env:
       ORM_DB: ${{ matrix.engine }}
@@ -307,12 +307,12 @@ jobs:
       - name: Start disposable PostgreSQL
         if: matrix.engine == 'postgres'
         run: python3 -B scripts/ci_postgres.py start
-      - name: Validate and measure single-table queries and inserts
-        if: inputs.mode == 'postgres' || inputs.mode == 'dual'
-        run: python3 -B scripts/base_matrix.py
       - name: Start disposable MySQL
         if: matrix.engine == 'mysql'
         run: python3 -B scripts/ci_mysql.py start --image "$MYSQL_IMAGE"
+      - name: Validate and measure single-table queries and inserts
+        if: inputs.mode == 'postgres' || inputs.mode == 'dual'
+        run: python3 -B scripts/base_matrix.py
       - if: inputs.mode == 'extended-profile'
         run: python3 -B scripts/profile_extended.py
       - if: inputs.mode == 'extended' || inputs.mode == 'postgres' || inputs.mode == 'dual'
