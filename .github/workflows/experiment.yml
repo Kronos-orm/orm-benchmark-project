@@ -261,7 +261,7 @@ jobs:
       fail-fast: false
       matrix:
         engine: ${{ fromJSON((inputs.mode == 'screen' || inputs.mode == 'dual' || inputs.mode == 'extended-profile') && '["mysql","postgres"]' || (inputs.mode == 'postgres' || inputs.mode == 'pg-profile') && '["postgres"]' || '["mysql"]') }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       ORM_DB: ${{ matrix.engine }}
       EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
@@ -278,6 +278,7 @@ jobs:
       - name: Recover and authenticate the original 48-cell pilot
         env:
           GH_TOKEN: ${{ github.token }}
+          PILOT_CONTROLLER: 0b79aa71c62c364d055498a5ba5f2546c98635bd
         run: python3 -B scripts/extended.py recover
       - name: Compile extended adapters and JMH
         env:
@@ -299,10 +300,18 @@ jobs:
         if: inputs.mode == 'extended' || inputs.mode == 'screen' || inputs.mode == 'dual'
         env:
           GH_TOKEN: ${{ github.token }}
-          PILOT_ID: '51280146063'
-          EXPECTED_KRONOS_SHA: 6aa8967242ebc69407db728996515268ffe92791
+          PILOT_ID: '51304174868'
+          EXPECTED_KRONOS_SHA: 33312279bc7269a599fb862fcffd7f26933a5f4e
           PROFILE_DIR: ${{ github.workspace }}/private-profile/baseline
         run: python3 -B scripts/extended.py recover
+      - name: Retrieve only the pre-rename adapter from the previous measurement
+        if: inputs.mode == 'extended' || inputs.mode == 'screen' || inputs.mode == 'dual'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 876a3fd0b35299f023ca7a80a7f56aa3c56b3c96
+          sparse-checkout: kronos-benchmark/src
+          path: private-profile/old-adapter
       - name: Isolate outputs and dependency caches for the baseline
         if: inputs.mode == 'extended' || inputs.mode == 'screen' || inputs.mode == 'dual'
         env:
@@ -311,6 +320,8 @@ jobs:
           mkdir -p "$PROFILE_DIR/previous"
           git archive HEAD | tar -x -C "$PROFILE_DIR/previous"
           cd "$PROFILE_DIR/previous"
+          # Both runs use the same workload code. Only the two Kronos DSL adapters changed.
+          cp -R "$PROFILE_DIR/old-adapter/kronos-benchmark/src/." kronos-benchmark/src/
           ./gradlew --no-daemon --max-workers=2 --refresh-dependencies --no-build-cache --write-locks -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" -Pkotlin.compiler.execution.strategy=in-process classes writeRuntimeClasspath
       - name: Start disposable PostgreSQL
         if: matrix.engine == 'postgres'

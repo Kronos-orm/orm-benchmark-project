@@ -10,9 +10,11 @@ from statistics import fmean, median
 import ci_experiment as ci
 from profile_kronos import JAVA, PRIVATE
 
-BASELINE = '6aa8967242ebc69407db728996515268ffe92791'
+BASELINE = '33312279bc7269a599fb862fcffd7f26933a5f4e'
 PACKAGE = 'com.kotlinorm.benchmark.'
 EXTENDED = PACKAGE + 'ExtendedBenchmark'
+SUPPLEMENT = PACKAGE + 'SupplementBenchmark'
+EXTRA = ('lookupHit', 'lookupMiss', 'in10', 'in100', 'firstFiltered', 'filteredPage', 'countChildren', 'grouped')
 BLOCKS = 5
 
 
@@ -33,7 +35,7 @@ class Case:
 
 
 def cases():
-    """Keep all six flat projections, eight graph/page reads and five writes in the A/B."""
+    """Pair the complete matrix, including the eight supplemental reads."""
     for kind, params in ci.cases('pilot'):
         if kind == 'read':
             name = params['projection'] + str(params['resultRows'])
@@ -41,6 +43,8 @@ def cases():
         else:
             name = 'insert' + str(params['transactionRows'])
             yield Case(name, PACKAGE + 'InsertBenchmark.insertTransaction', 1, params, True)
+    for op in EXTRA:
+        yield Case(op, SUPPLEMENT + '.read', 1, dict(op=op))
     for threads in (1, 4):
         for op in ('page', 'seek', 'join', 'load'):
             yield Case(op + str(threads), EXTENDED + '.read', threads, dict(op=op))
@@ -82,6 +86,10 @@ def preflight(key, cp, invoke):
     for action in ('seed', 'Kronos'):
         if not invoke(base + [EXTENDED, action], 'paired-' + action + '-' + key):
             raise RuntimeError('Extended audit failed ' + key)
+    if not invoke(base + [EXTENDED, 'seed'], 'seed-supplement-' + key):
+        raise RuntimeError('Supplement seed failed ' + key)
+    if not invoke(base + [SUPPLEMENT, 'Kronos'], 'audit-supplement-' + key):
+        raise RuntimeError('Supplement audit failed ' + key)
     return ci.read_json(directory / 'environment.json')
 
 
@@ -185,14 +193,15 @@ def run(invoke):
     if preflight('B', paths['B'], invoke) != preflight('C', paths['C'], invoke):
         raise ValueError('Paired environments differ')
     workloads = list(cases())
-    if len({c.name for c in workloads}) != 19:
-        raise ValueError('Expected 19 unique scenarios')
+    if len({c.name for c in workloads}) != 27:
+        raise ValueError('Expected 27 unique scenarios')
     groups = {
         'reads': [c for c in workloads if c.method == EXTENDED + '.read'],
+        'supplement': [c for c in workloads if c.method == SUPPLEMENT + '.read'],
         'writes': [c for c in workloads if c.write],
         'projections': [c for c in workloads if c.method == PACKAGE + 'ReadBenchmark.query'],
     }
-    if [len(group) for group in groups.values()] != [8, 5, 6]:
+    if [len(group) for group in groups.values()] != [8, 8, 5, 6]:
         raise ValueError('Incomplete paired scenario coverage')
     header = [f'{engine} B={BASELINE} C={candidate}',
               'us/op mean/P95 [fork means] med=median paired change d=each change (percent)']
