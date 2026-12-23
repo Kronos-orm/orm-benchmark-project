@@ -260,6 +260,7 @@ jobs:
     timeout-minutes: 65
     env:
       EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
+      PILOT_ID: ${{ inputs.producer_run_id }}
       PROFILE_DIR: ${{ github.workspace }}/private-profile
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -281,12 +282,31 @@ jobs:
             grep -E '(^e: |error: |^> |^Caused by:)' "$PROFILE_DIR/build.log" | head -22 | cut -c1-320 | while read -r line; do echo "::error title=Compile::$line"; done
             exit 1
           }
+      - name: Recreate the previous adapter classpath for paired reads
+        if: inputs.mode == 'extended'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PILOT_ID: '51227911052'
+          EXPECTED_KRONOS_SHA: 263db681ade654c45ffbec1c9b11686492de1f31
+          PROFILE_DIR: ${{ github.workspace }}/private-profile/baseline
+        run: python3 -B scripts/extended.py recover
+      - name: Isolate outputs and dependency caches for the baseline
+        if: inputs.mode == 'extended'
+        env:
+          KRONOS_CANDIDATE_REPO: ${{ github.workspace }}/private-profile/baseline/runtime-bundle/candidate
+        run: |
+          mkdir -p "$PROFILE_DIR/previous"
+          git archive HEAD | tar -x -C "$PROFILE_DIR/previous"
+          cd "$PROFILE_DIR/previous"
+          ./gradlew --no-daemon --max-workers=2 --refresh-dependencies --no-build-cache --write-locks -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" -Pkotlin.compiler.execution.strategy=in-process classes writeRuntimeClasspath
       - name: Start disposable MySQL
         run: python3 -B scripts/ci_mysql.py start --image "$MYSQL_IMAGE"
       - if: inputs.mode == 'extended-profile'
         run: python3 -B scripts/profile_extended.py
       - if: inputs.mode == 'extended'
         run: python3 -B scripts/extended.py measure
+      - if: inputs.mode == 'extended'
+        run: python3 -B scripts/extended.py paired
       - name: Destroy temporary database, recordings and private logs
         if: always()
         run: |

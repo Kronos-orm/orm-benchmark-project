@@ -15,8 +15,8 @@ from secret_audit import verify_receipt
 ROOT = Path(os.environ['PROFILE_DIR']).resolve()
 BENCHMARK = '1f344a48607f5746b7417b4ba33d1a57bdcccfc7'
 BUILDS = {
-    'A': ('51064914306', '0056ff0b9873d42fb5c60764076d90b63d4ffe2a'),
-    'B': ('51220787528', '0dfe16f71b1e6c678df47cd4a006fc384098d384'),
+    'A': ('51220787528', '0dfe16f71b1e6c678df47cd4a006fc384098d384'),
+    'B': ('51227911052', '263db681ade654c45ffbec1c9b11686492de1f31'),
     'C': (os.environ['CANDIDATE_RUN_ID'], os.environ['EXPECTED_KRONOS_SHA']),
 }
 # Each version runs first, middle and last twice. Adjacent blocks reverse order.

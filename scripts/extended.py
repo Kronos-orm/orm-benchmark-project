@@ -55,12 +55,42 @@ def main():
     with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as stream:
         stream.write('## Extended comparison (microseconds per operation)\n\n'+'\n\n'.join(report))
 
+def paired():
+    """Recompile both revisions separately and alternate JVM order on the same server.
+
+    The same 100 parents and four children are read in both directions. Include the
+    first three seconds and the last three to distinguish startup and warmed costs.
+    """
+    previous=root/'previous/build/runtime-classpath.txt'
+    current=Path('build/runtime-classpath.txt')
+    results=[]
+    for n,order in enumerate(['BC','CB']):
+        for threads in [1,4]:
+            for key in order:
+                cp=(previous if key=='B' else current).read_text().strip()
+                name=f'pair-{n}-{threads}-{key}'
+                path=root/(name+'.json')
+                args=[java,'-cp',cp,'org.openjdk.jmh.Main','^'+re.escape(target+'.read')+'$',
+                      '-foe','true','-t',threads,'-f','1','-jvm',java,'-jvmArgs',' '.join(ci.JVM_ARGS),
+                      '-p','op=seek,join,load,page','-p','orm=Kronos','-wi','2','-w','1s','-i','9','-r','1s',
+                      '-tu','us','-rf','json','-rff',path]
+                if not invoke(args,name): raise RuntimeError(name)
+                cells=ci.read_json(path)
+                if len(cells)!=4: raise ValueError(name)
+                for item in cells:
+                    samples,=item['primaryMetric']['rawData']
+                    if len(samples)!=9 or not all(math.isfinite(v) and v>0 for v in samples): raise ValueError(name)
+                    results.append(f"{n} {threads} {key} {item['params']['op']} {sum(samples[:3])/3:.3f} {sum(samples[-3:])/3:.3f}")
+    print('::notice title=Paired reads::'+'%0A'.join(results))
+
+
 if __name__=='__main__':
     if os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch': raise RuntimeError('hosted manual only')
     p.transport.require_single_attempt()
     if sys.argv[1]=='recover':
-        p.PILOT='51227911052'
-        p.CANDIDATE='263db681ade654c45ffbec1c9b11686492de1f31'
+        p.PILOT=os.environ.get('PILOT_ID') or '51227911052'
+        p.CANDIDATE=os.environ['EXPECTED_KRONOS_SHA']
         p.recover()
         p.verify()
+    elif sys.argv[1]=='paired': paired()
     else: main()
