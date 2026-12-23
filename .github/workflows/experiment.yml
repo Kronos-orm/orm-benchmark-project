@@ -197,7 +197,7 @@ jobs:
               rows=[m.group(0) for l in lines if (m:=re.search(r'[14] (?:page|seek|load|join|batch|update|delete) Jdbc=[0-9.]+ Kronos=[0-9.]+ Jpa=[0-9.]+ Jimmer=[0-9.]+ Ktorm=[0-9.]+ Mybatis=[0-9.]+',l))]
               print('::notice title=Extended::'+'%0A'.join(dict.fromkeys(rows)))
               raise SystemExit
-          for i,pattern in enumerate(['FAILURE: Build','What went wrong','e: file:', 'Caused by:', 'Could not resolve', 'Compilation error', 'Exception in thread', 'ERROR:', 'Could not GET']):
+          for i,pattern in enumerate(['FAILURE: Build','What went wrong','e: file:', 'Caused by:', 'Could not resolve', 'Compilation error', 'Exception in thread', 'ERROR:', 'Traceback|RuntimeError|ValueError|Killed|Exception|Error:|FileNotFound']):
               hits=next((lines[n:n+18] for n,l in enumerate(lines) if re.search(pattern,l)),[])
               msg='%0A'.join(l[29:240].replace('%','%25') for l in hits if 'https://' not in l)
               if msg: print('::notice title=Diagnostic '+str(i)+'::'+msg)
@@ -261,7 +261,7 @@ jobs:
       fail-fast: false
       matrix:
         engine: ${{ fromJSON((inputs.mode == 'dual' || inputs.mode == 'extended-profile') && '["mysql","postgres"]' || inputs.mode == 'postgres' && '["postgres"]' || '["mysql"]') }}
-    timeout-minutes: 80
+    timeout-minutes: 120
     env:
       ORM_DB: ${{ matrix.engine }}
       EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
@@ -291,8 +291,8 @@ jobs:
         if: inputs.mode == 'extended' || inputs.mode == 'dual'
         env:
           GH_TOKEN: ${{ github.token }}
-          PILOT_ID: '51267680394'
-          EXPECTED_KRONOS_SHA: e0682dcd394bf17de09f16722424d01c4de704c2
+          PILOT_ID: '51272745066'
+          EXPECTED_KRONOS_SHA: f91e3316915bd2de8a5ba5bee397440c89ff553a
           PROFILE_DIR: ${{ github.workspace }}/private-profile/baseline
         run: python3 -B scripts/extended.py recover
       - name: Isolate outputs and dependency caches for the baseline
