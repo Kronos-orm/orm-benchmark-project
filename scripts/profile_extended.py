@@ -12,14 +12,17 @@ def record():
     report=root/'summary'
     report.mkdir()
     cmd=[java,'scripts/ProfileRankings.java',report/'rank.md']
-    cases=[('seek',4),('join',1),('join',4)]
-    if os.environ['ORM_DB']=='postgres':
-        cases=[('delete',1),('update',1),('insert',1),('load',1),('load',4),('join',1),('join',4)]
-    for op,threads in cases:
-        label=op+str(threads)
+    cases=[('join',1),('join',4),('scalar',1),('scalar',100),('entity',1)]
+    cases += [('insert',100)] if os.environ['ORM_DB']=='postgres' else [('seek',1),('seek',4)]
+    for op,size in cases:
+        label=op+str(size)
+        threads=size if op in ('join','seek') else 1
         method=target+'.read'
         params=['-p','op='+op]
         timings=['-wi','3','-w','2s','-i','6','-r','2s']
+        if op in ('scalar','entity'):
+            method='com.kotlinorm.benchmark.ReadBenchmark.query'
+            params=['-p','projection='+op,'-p','tableRows=100000','-p','access=uniform','-p',f'resultRows={size}']
         if op in ('delete','update','insert'):
             method=target+'.write'
             timings=['-wi','100','-i','1200','-bs','1','-wbs','1']
@@ -44,7 +47,7 @@ def record():
         for piece in pieces[1:]:
             lines=[line for line in piece.splitlines() if line]
             summary+=lines[0]+chr(10)
-            for line in lines[1:5]:
+            for line in lines[1:9]:
                 summary+=line.replace('com.kotlinorm.','')[:145]+chr(10)
         print('::notice title=Profile::'+summary.replace('%','%25').replace(chr(10),'%0A'))
 
