@@ -72,4 +72,7 @@ if __name__=='__main__':
         p.recover()
         p.verify()
     elif sys.argv[1]=='paired': paired()
+    elif sys.argv[1]=='screen':
+        from paired_matrix import screen
+        screen(invoke)
     else: main()

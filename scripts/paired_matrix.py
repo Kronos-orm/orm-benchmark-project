@@ -85,7 +85,7 @@ def preflight(key, cp, invoke):
     return ci.read_json(directory / 'environment.json')
 
 
-def sample(case, cp, name, invoke):
+def sample(case, cp, name, invoke, adapter="Kronos"):
     """Run a single JMH fork, preserving setup, teardown and full result checks.
 
     Recreate the graph before each extended write so the preceding revision cannot
@@ -95,7 +95,7 @@ def sample(case, cp, name, invoke):
         if not invoke([JAVA, *ci.JVM_ARGS, '-cp', cp, EXTENDED, 'seed'], 'seed-' + name):
             raise RuntimeError('Cannot initialize paired write ' + name)
     path = PRIVATE / (name + '.json')
-    params = dict(orm='Kronos', **{k: str(v) for k, v in case.params.items()})
+    params = dict(orm=adapter, **{k: str(v) for k, v in case.params.items()})
     mode, warmup = ('ss', 30) if case.write else ('avgt', 2)
     args = [JAVA, '-cp', cp, 'org.openjdk.jmh.Main', '^' + re.escape(case.method) + '$',
             '-f', 1, '-foe', 'true', '-t', case.threads, '-jvm', JAVA, '-jvmArgs', ' '.join(ci.JVM_ARGS),
@@ -200,3 +200,39 @@ def run(invoke):
         unit = 'individual transactions' if group == 'writes' else 'one-second iteration means'
         lines = compare(items, paths, invoke)
         notice('Paired ' + group, header + ['P95 of ' + unit] + lines)
+
+
+@dataclass(frozen=True)
+class DiagnosticCase(Case):
+    @property
+    def iterations(self):
+        return 40 if self.write else 4
+
+
+def screen(invoke):
+    """Triage only. Never mix these short forks into the five-block release comparison."""
+    engine = os.environ['ORM_DB']
+    candidate = os.environ['EXPECTED_KRONOS_SHA']
+    if engine not in ('mysql', 'postgres') or candidate == BASELINE:
+        raise ValueError('Invalid diagnostic pair')
+    paths = {'B': classpath('B', BASELINE), 'C': classpath('C', candidate)}
+    if preflight('B', paths['B'], invoke) != preflight('C', paths['C'], invoke):
+        raise ValueError('Diagnostic environments differ')
+    # The competitor uses the same schema and connection settings as both Kronos builds.
+    for action in ('seed', 'Ktorm'):
+        if not invoke([JAVA, *ci.JVM_ARGS, '-cp', paths['C'], EXTENDED, action], 'screen-' + action):
+            raise RuntimeError('Ktorm extension audit failed')
+    lines = [engine + ' baseline=' + BASELINE + ' candidate=' + candidate]
+    for index, base in enumerate(cases()):
+        if base.name not in ('scalar1','scalar100','entity1','insert100') and base.method != EXTENDED + '.read':
+            continue
+        case = DiagnosticCase(**vars(base))
+        reference = 'Jimmer' if case.name.startswith(('scalar', 'entity')) else 'Ktorm'
+        pair = {}
+        for key in ('BC' if index % 2 == 0 else 'CB'):
+            pair[key] = sample(case, paths[key], 'screen-' + case.name + key, invoke)
+        other = sample(case, paths['C'], 'screen-' + case.name + reference, invoke, reference)
+        lines.append(summary(case,[pair]) + f' {reference}={fmean(other):.2f}')
+    if len(lines) != 13:
+        raise ValueError('Missing diagnostic rows')
+    notice('Diagnostic pairs', lines)
