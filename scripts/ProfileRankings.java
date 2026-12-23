@@ -78,7 +78,14 @@ class ProfileRankings {
                 }
                 if(type.equals("jdk.ThreadPark") || type.equals("jdk.JavaMonitorEnter")){
                     var path=stack(event,target);
-                    if(!path.isEmpty()) locks.merge(site(path),event.getDuration().toNanos(),Long::sum);
+                    if (!path.isEmpty()) {
+                        // Name the closest library frame rather than grouping every park under Unsafe.
+                        String owner = path.stream().filter(name -> name.startsWith("com.alibaba.druid.")
+                            || name.startsWith("org.postgresql.") || name.startsWith("com.mysql.")
+                            || name.startsWith("com.kotlinorm.") || name.startsWith("org.ktorm."))
+                            .findFirst().orElse("other");
+                        locks.merge(owner + " / " + path.get(0),event.getDuration().toNanos(),Long::sum);
+                    }
                     continue;
                 }
                 if (!type.equals("jdk.SocketRead") && !type.equals("jdk.ExecutionSample") && !type.equals("jdk.ObjectAllocationSample")) continue;
