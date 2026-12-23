@@ -18,7 +18,7 @@ on:
         description: Build only, correctness, pilot, or explicitly released formal matrix
         default: build
         type: choice
-        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect, stages, write-ab]
+        options: [build, validate, pilot, measure, diagnose, profile, profile-rebuild, functional, inspect, stages, write-ab, extended]
       producer_run_id:
         description: Original pilot run ID for formal reuse or read-only audited diagnostics
         default: ''
@@ -38,7 +38,7 @@ env:
 
 jobs:
   resolve:
-    if: inputs.mode != 'stages' && inputs.mode != 'write-ab' && inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
+    if: inputs.mode != 'extended' && inputs.mode != 'stages' && inputs.mode != 'write-ab' && inputs.mode != 'profile' && inputs.mode != 'functional' && inputs.mode != 'inspect'
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.freeze.outputs.sha }}
@@ -249,6 +249,42 @@ jobs:
                   seen.add(key)
                   notice('Diagnostic '+str(len(seen)), lines[i:i+15])
           PY
+
+  extended:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'extended'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      EXPECTED_KRONOS_SHA: ${{ inputs.expected_kronos_sha }}
+      PROFILE_DIR: ${{ github.workspace }}/private-profile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21.0.10+7.0.LTS'
+      - name: Recover and authenticate the original 48-cell pilot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/extended.py recover
+      - name: Compile extended adapters and JMH
+        env:
+          KRONOS_CANDIDATE_REPO: ${{ github.workspace }}/private-profile/runtime-bundle/candidate
+        run: |
+          ./gradlew --no-daemon --max-workers=2 --write-locks -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" -Pkotlin.compiler.execution.strategy=in-process classes writeRuntimeClasspath > "$PROFILE_DIR/build.log" 2>&1 || {
+            grep -E '(^e: |error: |^> |^Caused by:)' "$PROFILE_DIR/build.log" | head -22 | cut -c1-320 | while read -r line; do echo "::error title=Compile::$line"; done
+            exit 1
+          }
+      - name: Start disposable MySQL
+        run: python3 -B scripts/ci_mysql.py start --image "$MYSQL_IMAGE"
+      - run: python3 -B scripts/extended.py measure
+      - name: Destroy temporary database, recordings and private logs
+        if: always()
+        run: |
+          trap 'rm -rf -- "$PROFILE_DIR" "$RUNNER_TEMP/benchmark-private"' EXIT
+          python3 -B scripts/ci_mysql.py stop
 
   stages:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'stages'
