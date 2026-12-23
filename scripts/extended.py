@@ -33,6 +33,7 @@ def main():
         if len(audit)!=7: raise ValueError(orm)
         print('::notice title=Extended validation::'+orm+' '+'; '.join(audit))
     if not valid: raise RuntimeError('Adapter validation failed')
+    report=[]
     for action,threads in [('read',1),('read',4),('write',1)]:
         file=root/(action+str(threads)+'.json')
         args=[java,'-cp',cp,'org.openjdk.jmh.Main','^'+re.escape(target+'.'+action)+'$',
@@ -48,7 +49,11 @@ def main():
             scores.setdefault(item['params']['op'],{})[item['params']['orm']]=metric['score']
         if len(scores)!=(4 if action=='read' else 3): raise ValueError('Incomplete')
         for op,row in scores.items():
-            print('::notice title=Extended mean::'+str(threads)+' '+op+' '+' '.join(f'{orm}={row[orm]:.3f}' for orm in orms))
+            report.append(str(threads)+' '+op+' '+' '.join(f'{orm}={row[orm]:.3f}' for orm in orms))
+
+    print('::notice title=Extended mean::'+'%0A'.join(report))
+    with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as stream:
+        stream.write('## Extended comparison (microseconds per operation)\n\n'+'\n\n'.join(report))
 
 if __name__=='__main__':
     if os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch': raise RuntimeError('hosted manual only')

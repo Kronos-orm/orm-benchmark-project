@@ -193,6 +193,10 @@ jobs:
           python3 - 2> "$RUNNER_TEMP/err" <<'PY' || echo "::error::$(tail -1 "$RUNNER_TEMP/err")"
           import os,re,pathlib
           lines=(pathlib.Path(os.environ['RUNNER_TEMP'])/'old.log').read_text(errors='replace').splitlines()
+          if os.environ['JOB']=='158242888766':
+              rows=[m.group(0) for l in lines if (m:=re.search(r'[14] (?:page|seek|load|join|batch|update|delete) Jdbc=[0-9.]+ Kronos=[0-9.]+ Jpa=[0-9.]+ Jimmer=[0-9.]+ Ktorm=[0-9.]+ Mybatis=[0-9.]+',l))]
+              print('::notice title=Extended::'+'%0A'.join(dict.fromkeys(rows)))
+              raise SystemExit
           for i,pattern in enumerate(['FAILURE: Build','What went wrong','e: file:', 'Caused by:', 'Could not resolve', 'Compilation error', 'Exception in thread', 'ERROR:', 'Could not GET']):
               hits=next((lines[n:n+18] for n,l in enumerate(lines) if re.search(pattern,l)),[])
               msg='%0A'.join(l[29:240].replace('%','%25') for l in hits if 'https://' not in l)
