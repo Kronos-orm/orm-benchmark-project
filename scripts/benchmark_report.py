@@ -8,11 +8,10 @@ import re
 import sys
 import tomllib
 
-from paired_matrix import BASELINE, BLOCKS, EXTENDED, PACKAGE, cases, ci, PRIVATE
+from paired_matrix import BASELINE, BLOCKS, EXTENDED, EXTRA, PACKAGE, cases, ci, PRIVATE
 
 ENGINES = ('mysql', 'postgres')
 ADAPTERS = ('Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis')
-EXTRA = ('lookupHit', 'lookupMiss', 'in10', 'in100', 'firstFiltered', 'filteredPage', 'countChildren', 'grouped')
 WORKLOADS = {case.name: case for case in cases()}
 FORMAT = 1
 
@@ -52,9 +51,9 @@ def observations(cell, method, params, threads, write_case, iterations, warmups)
 
 def matrix(directory):
     """Take the base, graph and supplementary observations from the same worker."""
-    rows = {name: {} for name in (*WORKLOADS, *EXTRA)}
+    rows = {name: {} for name in WORKLOADS}
     for name, case in WORKLOADS.items():
-        if case.method.startswith(EXTENDED):
+        if name in EXTRA or case.method.startswith(EXTENDED):
             continue
         for orm in ADAPTERS:
             params = dict(case.params, orm=orm)
@@ -100,7 +99,7 @@ def validate(db):
     """Reject incomplete shards and unexpected fields before publishing any result."""
     require(set(db) == {'matrix', 'paired', 'server'}, 'Unexpected fields in shard')
     require(re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,3}', db['server']), 'Invalid server version')
-    require(set(db['matrix']) == set(WORKLOADS).union(EXTRA), 'Incomplete measurements')
+    require(set(db['matrix']) == set(WORKLOADS), 'Incomplete measurements')
     require(set(db['paired']) == set(WORKLOADS), 'Incomplete block pairs')
     for name, row in db['matrix'].items():
         require(set(row) == set(ADAPTERS), 'Expected six adapters')

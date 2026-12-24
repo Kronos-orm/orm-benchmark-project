@@ -3,19 +3,23 @@ package com.kotlinorm.ext
 import com.kotlinorm.ChildCount
 import com.kotlinorm.ChildRow
 import com.kotlinorm.ExtendedExecutor
+import com.kotlinorm.GroupedProjectionPreflight
 import com.kotlinorm.Kronos
 import com.kotlinorm.ParentGraph
 import com.kotlinorm.ParentRow
 import com.kotlinorm.annotations.Cascade
 import com.kotlinorm.annotations.PrimaryKey
 import com.kotlinorm.annotations.Table
+import com.kotlinorm.beans.config.CodecMode
+import com.kotlinorm.beans.config.Naming
 import com.kotlinorm.beans.task.KronosActionTask.Companion.merge
 import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.count
+import com.kotlinorm.functions.bundled.exts.PolymerizationFunctions.max
 import com.kotlinorm.interfaces.KPojo
 import com.kotlinorm.orm.insert.insert
 import com.kotlinorm.orm.join.join
-import com.kotlinorm.orm.select.filter
-import com.kotlinorm.orm.select.map
+import com.kotlinorm.orm.select.select
+import com.kotlinorm.orm.select.where
 import com.kotlinorm.wrappers.KronosJdbcWrapper
 import javax.sql.DataSource
 
@@ -33,49 +37,73 @@ internal class BenchChild(
     var name: String = ""
 ) : KPojo
 
+/** A positional JOIN projection. The physical child FK must be read independently of the parent id. */
+private class JoinedRow(
+    val id: Int,
+    val name: String,
+    val childId: Int,
+    val parentId: Int,
+    val childName: String
+)
+
+/**
+ * Fold a result ordered by parent id and child id in a single pass. Each new
+ * parent starts a fresh child list. No assumption about the number of rows per
+ * parent is required, and both parent and child encounter order are retained.
+ * Use only with the ordered inner join below, never for unordered input.
+ */
+private fun List<JoinedRow>.orderedGraphs(): List<ParentGraph> {
+    val graphs = ArrayList<ParentGraph>()
+    var index = 0
+    while (index < size) {
+        val first = this[index]
+        val children = ArrayList<ChildRow>()
+        // Consume the complete contiguous group before moving to the next parent.
+        do {
+            val row = this[index++]
+            children.add(ChildRow(row.childId, row.parentId, row.childName))
+        } while (index < size && this[index].id == first.id)
+        graphs.add(ParentGraph(ParentRow(first.id, first.name), children))
+    }
+    return graphs
+}
+
 /** Each worker owns its wrapper and prepared inputs. Only the harness owns the pool. */
-class KronosExtended : ExtendedExecutor {
+class KronosExtended : ExtendedExecutor, GroupedProjectionPreflight {
     private lateinit var wrapper: KronosJdbcWrapper
     private var pending = emptyList<BenchParent>()
 
     override fun init(source: DataSource) {
         Kronos.logging.enabled = false
-        Kronos.fieldNamingStrategy = Kronos.lineHumpNamingStrategy
-        Kronos.tableNamingStrategy = Kronos.lineHumpNamingStrategy
+        Kronos.naming.column = Naming.LINE_HUMP
+        Kronos.naming.table = Naming.LINE_HUMP
         Kronos.timeZone = "UTC"
-        Kronos.strictSetValue = false
+        Kronos.codec.mode = CodecMode.AUTO
         // Pass the worker's wrapper explicitly, including for cascades, instead of changing the global pool.
         wrapper = KronosJdbcWrapper(source)
     }
 
     override fun page(offset: Int, size: Int): List<ParentRow> =
-        BenchParent().map().sortedBy { it.id }.skip(offset).take(size).cascade(false)
-            .toList(wrapper).map { ParentRow(it.id, it.name) }
+        BenchParent().select { ParentRow(it.id, it.name) }.orderBy { it.id }.skip(offset).take(size)
+            .toList(wrapper)
 
     override fun seek(after: Int, size: Int): List<ParentRow> =
-        BenchParent().map().where { it.id > after }.sortedBy { it.id }.take(size).cascade(false)
-            .toList(wrapper).map { ParentRow(it.id, it.name) }
+        BenchParent().select { ParentRow(it.id, it.name) }.where { it.id > after }.orderBy { it.id }.take(size)
+            .toList(wrapper)
 
     /**
-     * Fetch all five columns in a single ordered query. Explicit labels distinguish
-     * the two identifiers and names and retain the child's actual foreign key.
-     * Grouping happens inside the measured operation, preserving encounter order.
+     * Read all five columns through Kronos constructor mapping in one ordered query.
+     * The mapper binds duplicate names by position and the measured operation
+     * includes both DTO materialization and grouping into parent graphs.
      */
     override fun join(first: Int, end: Int): List<ParentGraph> {
-        val rows = BenchParent().join(BenchChild()) { parent, child ->
+        val rows: List<JoinedRow> = BenchParent().join(BenchChild()) { parent, child ->
             innerJoin { parent.id == child.parentId }
-                .map { [parent.id, parent.name, child.id.alias("childId"), child.parentId, child.name.alias("childName")] }
+                .select { JoinedRow(parent.id, parent.name, child.id, child.parentId, child.name) }
                 .where { parent.id >= first && parent.id < end }
-                .sortedBy { [parent.id, child.id] }
-                .cascade(false)
-        }.toMapList(wrapper)
-        // Group rows by their physical parent key, without issuing a second fetch.
-        return rows.groupBy { it.getValue("id") as Int }.map { (id, group) ->
-            val parent = ParentRow(id, group.first().getValue("name") as String)
-            ParentGraph(parent, group.map {
-                ChildRow(it.getValue("childId") as Int, it.getValue("parentId") as Int, it.getValue("childName") as String)
-            })
-        }
+                .orderBy { [parent.id, child.id] }
+        }.toList(wrapper)
+        return rows.orderedGraphs()
     }
 
     /**
@@ -84,39 +112,95 @@ class KronosExtended : ExtendedExecutor {
      * before returning the same shape as the joined variant.
      */
     override fun load(first: Int, end: Int): List<ParentGraph> {
-        val parents = BenchParent().map().where { it.id >= first && it.id < end }
-            .sortedBy { it.id }.cascade { [BenchParent::children] }.toList(wrapper)
+        val parents = BenchParent().select().where { it.id >= first && it.id < end }
+            .orderBy { it.id }.cascade { [BenchParent::children] }.toList(wrapper)
         return parents.map { parent ->
-            val children = parent.children.orEmpty().sortedBy { it.id }
-                .map { ChildRow(it.id, it.parentId, it.name) }
+            // Copy each child exactly once. Only sort the DTOs if this group is out of order.
+            val source = parent.children.orEmpty()
+            val children = ArrayList<ChildRow>(source.size)
+            var ordered = true
+            var previous = Int.MIN_VALUE
+            for (child in source) {
+                if (child.id < previous) ordered = false
+                children.add(ChildRow(child.id, child.parentId, child.name))
+                previous = child.id
+            }
+            if (!ordered) children.sortBy { it.id }
             ParentGraph(ParentRow(parent.id, parent.name), children)
         }
     }
 
     override fun byId(id: Int): ParentRow? =
-        BenchParent().map().where { it.id == id }.cascade(false)
-            .firstOrNull(wrapper)?.let { ParentRow(it.id, it.name) }
+        BenchParent().select { ParentRow(it.id, it.name) }.where { it.id == id }
+            .firstOrNull(wrapper)
 
     override fun byIds(ids: List<Int>): List<ParentRow> =
-        BenchParent().map().where { it.id in ids }.sortedBy { it.id }.cascade(false)
-            .toList(wrapper).map { ParentRow(it.id, it.name) }
+        BenchParent().select { ParentRow(it.id, it.name) }.where { it.id in ids }.orderBy { it.id }
+            .toList(wrapper)
 
     override fun filtered(first: Int, end: Int, offset: Int, size: Int): List<ParentRow> =
-        BenchParent().map().where { it.id >= first && it.id < end }
-            .sortedByDescending { it.id }.skip(offset).take(size).cascade(false)
-            .toList(wrapper).map { ParentRow(it.id, it.name) }
+        BenchParent().select { ParentRow(it.id, it.name) }.where { it.id >= first && it.id < end }
+            .orderByDesc { it.id }.skip(offset).take(size)
+            .toList(wrapper)
 
     /** COUNT(*) returns a single BIGINT even when no child matches. */
     override fun countChildren(first: Int, end: Int): Long =
-        BenchChild().map { count().alias("childCount") }
+        BenchChild().select { count().alias("childCount") }
             .where { it.parentId >= first && it.parentId < end }.cascade(false)
             .first<Long>(wrapper)
 
-    /** Group on the mapped parent_id column and read the aggregate by its projection alias. */
+    /**
+     * Construct each grouped result directly from the two projected columns.
+     * This preserves the shared ChildCount result contract while avoiding the
+     * intermediate KPojo projection and a second client-side DTO conversion.
+     */
     override fun grouped(first: Int, end: Int): List<ChildCount> =
-        BenchChild().map { [it.parentId, count().alias("childCount")] }
+        BenchChild().select { ChildCount(it.parentId, count() as Long) }
             .where { it.parentId >= first && it.parentId < end }
-            .groupBy { it.parentId }.sortedBy { it.parentId }.cascade(false)
+            .groupBy { it.parentId }.orderBy { it.parentId }
+            .toList(wrapper)
+
+    /**
+     * Compare direct constructor projection with the former KPojo-plus-DTO mapping
+     * outside the measured interval. This guards SQL result order, count width and
+     * the common ChildCount values without adding work to grouped() itself.
+     */
+    override fun verifyGroupedProjection(first: Int, end: Int) {
+        val mapped = groupedViaKPojo(first, end)
+        val constructed = grouped(first, end)
+        check(mapped == constructed) {
+            "Constructor grouped projection differs from the KPojo mapping path"
+        }
+    }
+
+    /** An ungrouped aggregate on an empty input must still produce one row. */
+    override fun verifyNullableAggregate() {
+        val values = BenchChild().select { max(it.parentId).alias("lastParent") }
+            .where { it.parentId > 10000 }.cascade(false).toList<Int?>(wrapper)
+        check(values.size == 1 && values.single() == null) { "Empty MAX must return one SQL NULL" }
+    }
+
+    /** Exercise the same range update as the timed path, then force a rollback outside JMH. */
+    override fun verifyRangeRollback() {
+        val failure = IllegalStateException("Intentional preflight rollback")
+        val thrown = runCatching {
+            Kronos.transact<Unit>(wrapper) {
+                // Verify that both affected rows are visible within this transaction.
+                check(update(42, 44, "rollback") == 2)
+                check(byId(43) == ParentRow(43, "rollback"))
+                throw failure
+            }
+        }.exceptionOrNull()
+        check(thrown === failure) { "Range update did not propagate the expected failure" }
+        // The following calls borrow a connection after the transaction has ended.
+        check(byId(42) == ParentRow(42, "p42") && byId(43) == ParentRow(43, "p43"))
+    }
+
+    /** Retain the previous mapping path solely as an untimed correctness oracle. */
+    private fun groupedViaKPojo(first: Int, end: Int): List<ChildCount> =
+        BenchChild().select { [it.parentId, count().alias("childCount")] }
+            .where { it.parentId >= first && it.parentId < end }
+            .groupBy { it.parentId }.orderBy { it.parentId }.cascade(false)
             .toList(wrapper).map { ChildCount(it.parentId, checkNotNull(it.childCount)) }
 
     override fun prepare(rows: List<ParentRow>) {
@@ -130,11 +214,11 @@ class KronosExtended : ExtendedExecutor {
     }
 
     override fun update(first: Int, end: Int, value: String): Int =
-        BenchParent().filter { it.id >= first && it.id < end }.update { it.name = value }
+        BenchParent().where { it.id >= first && it.id < end }.update { it.name = value }
             .cascade(false).execute(wrapper).affectedRows
 
     override fun delete(first: Int, end: Int): Int =
-        BenchParent().filter { it.id >= first && it.id < end }.delete()
+        BenchParent().where { it.id >= first && it.id < end }.delete()
             .cascade(false).execute(wrapper).affectedRows
 
     override fun close() {

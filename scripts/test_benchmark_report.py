@@ -25,7 +25,9 @@ def fixture(directory):
     for name, case in report.WORKLOADS.items():
         for orm in report.ADAPTERS:
             params = dict(case.params, orm=orm)
-            if case.method.startswith(report.EXTENDED):
+            if name in report.EXTRA:
+                extended['supplement'].append(cell(case.method, params, 1, 3))
+            elif case.method.startswith(report.EXTENDED):
                 group = ('write' if case.write else 'read') + str(case.threads)
                 extended[group].append(cell(case.method, params, case.threads, 10 if case.write else 3, case.write))
             else:
@@ -36,9 +38,6 @@ def fixture(directory):
                 params = dict(case.params, orm='Kronos')
                 report.write(directory / f'paired-{index}-{name}-{key}.json',
                              [cell(case.method, params, case.threads, case.iterations, case.write, True)])
-    for op in report.EXTRA:
-        for orm in report.ADAPTERS:
-            extended['supplement'].append(cell(report.PACKAGE + 'SupplementBenchmark.read', dict(op=op, orm=orm), 1, 3))
     for key, cells in extended.items():
         report.write(directory / (key + '.json'), cells)
 
@@ -59,7 +58,9 @@ class ReportTest(unittest.TestCase):
             self.assertLess(output.stat().st_size, 900000)
             with patch.dict(os.environ, GITHUB_RUN_ID='43'), self.assertRaises(ValueError):
                 report.merge(root, output)
-            db['paired']['entity1']['candidate'].pop()
+            self.assertEqual(len(db['paired']), 27)
+            self.assertEqual(set(db['paired']), set(db['matrix']))
+            db['paired']['countChildren']['candidate'].pop()
             with self.assertRaises(ValueError):
                 report.validate(db)
 

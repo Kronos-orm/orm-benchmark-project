@@ -3,6 +3,7 @@ package com.kotlinorm.benchmark;
 import com.alibaba.druid.pool.DruidDataSource;
 import com.kotlinorm.ChildCount;
 import com.kotlinorm.ExtendedExecutor;
+import com.kotlinorm.GroupedProjectionPreflight;
 import com.kotlinorm.ParentRow;
 import org.openjdk.jmh.annotations.*;
 
@@ -81,6 +82,8 @@ public class SupplementBenchmark {
         String sql = calls.get(0).get("sql").toString().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
         boolean valid = switch (op) {
             case "lookupHit", "lookupMiss" -> sql.contains(" where ");
+            case "seek" -> sql.contains(" where ") && sql.contains(">") && sql.contains(" order by ")
+                    && (sql.contains(" limit ") || sql.contains(" fetch "));
             case "in10", "in100" -> sql.contains(" in ") || sql.contains(" in(") || sql.contains("any(");
             case "firstFiltered", "filteredPage" -> sql.contains(" desc") && (sql.contains(" limit ") || sql.contains(" fetch "));
             case "countChildren" -> sql.contains("count(");
@@ -88,6 +91,51 @@ public class SupplementBenchmark {
             default -> false;
         };
         if (!valid) throw new AssertionError("Server-side operation missing: " + op);
+    }
+
+    /**
+     * Revisit warmed call sites with different values and cardinalities. A second
+     * identical call catches cached results but cannot detect stale parameter slots.
+     * Keep these extra queries in the audit process so every JMH fork has the same setup.
+     */
+    private static void checkRebinding(ExtendedExecutor adapter, SqlAudit audit) {
+        // Return to the original width after a narrower shape at the same adapter call site.
+        for (var ids : List.of(HUNDRED, List.of(73, 15), HUNDRED)) {
+            audit.reset();
+            var rows = adapter.byIds(ids);
+            var expected = ids.stream().filter(id -> id <= 10000).sorted().map(SupplementBenchmark::parent).toList();
+            if (!rows.equals(expected)) throw new AssertionError("IN rebinding");
+            verifySql("in100", audit);
+        }
+
+        // Change both cursor and page size. An offset-based substitute fails the SQL check.
+        audit.reset();
+        if (!adapter.seek(9998, 3).equals(List.of(parent(9999), parent(10000))))
+            throw new AssertionError("Cursor must be exclusive");
+        verifySql("seek", audit);
+        audit.reset();
+        if (!adapter.seek(10000, 1).isEmpty()) throw new AssertionError("Past last cursor");
+        verifySql("seek", audit);
+
+        audit.reset();
+        if (!adapter.filtered(42, 42, 0, 1).isEmpty()) throw new AssertionError("Empty first row");
+        verifySql("firstFiltered", audit);
+
+        audit.reset();
+        // Both range endpoints, the offset and the limit differ from the timed page.
+        var page = adapter.filtered(21, 26, 1, 2);
+        if (!page.equals(List.of(parent(24), parent(23)))) throw new AssertionError("Page rebinding");
+        verifySql("filteredPage", audit);
+
+        audit.reset();
+        if (adapter.countChildren(27, 27) != 0L) throw new AssertionError("Empty count");
+        verifySql("countChildren", audit);
+
+        audit.reset();
+        var groups = adapter.grouped(42, 44);
+        if (!groups.equals(List.of(new ChildCount(42, 4L), new ChildCount(43, 4L))))
+            throw new AssertionError("Grouped rebinding");
+        verifySql("grouped", audit);
     }
 
     /** Audit each operation twice to detect an accidental warmed result cache. */
@@ -106,6 +154,21 @@ public class SupplementBenchmark {
                 }
                 System.out.println("AUDIT " + op + " 1 0 0");
             }
+            checkRebinding(adapter, audit);
+            // Run the two-path comparison only in this independent validation process.
+            if (adapter instanceof GroupedProjectionPreflight preflight) {
+                audit.reset();
+                preflight.verifyGroupedProjection(9001, 9101);
+                audit.reset();
+                preflight.verifyNullableAggregate();
+                audit.reset();
+                preflight.verifyRangeRollback();
+                var events = audit.snapshot();
+                if (events.stream().filter(e -> "connection.rollback".equals(e.get("kind"))).count() != 1
+                        || events.stream().anyMatch(e -> "connection.commit".equals(e.get("kind"))))
+                    throw new AssertionError("Expected one rollback and no commit");
+            }
+            if (audit.liveConnections() != 0) throw new AssertionError("Projection preflight leaked a connection");
         }
     }
 }

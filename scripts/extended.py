@@ -69,6 +69,7 @@ if __name__=='__main__':
     if sys.argv[1]=='recover':
         p.PILOT=os.environ.get('PILOT_ID') or '51227911052'
         p.CANDIDATE=os.environ['EXPECTED_KRONOS_SHA']
+        p.BENCHMARK=os.environ.get('PILOT_CONTROLLER', p.BENCHMARK)
         p.recover()
         p.verify()
     elif sys.argv[1]=='paired': paired()
