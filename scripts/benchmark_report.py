@@ -11,9 +11,12 @@ import tomllib
 from paired_matrix import BASELINE, BLOCKS, EXTENDED, EXTRA, PACKAGE, cases, ci, PRIVATE
 
 ENGINES = ('mysql', 'postgres')
-ADAPTERS = ('Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis')
+# Keep the archived formal experiment and its 48-cell pilot independent of
+# this dual-engine report. A schema version fixes the complete adapter set.
+V1_ADAPTERS = ('Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis')
+ADAPTERS = (*V1_ADAPTERS, 'Exposed')
 WORKLOADS = {case.name: case for case in cases()}
-FORMAT = 1
+FORMAT = 2
 
 
 def require(condition, message):
@@ -47,6 +50,28 @@ def observations(cell, method, params, threads, write_case, iterations, warmups)
     require(metric['scoreUnit'] == 'us/op', 'Unexpected measurement unit')
     raw, = metric['rawData']
     return samples(raw, iterations)
+
+
+def report_adapters(data):
+    """Never infer a schema from the number of completed cells."""
+    version = data['schemaVersion']
+    require(type(version) is int and version in (1, FORMAT), 'Unknown matrix schema')
+    if version == 1:
+        require('exposed' not in data.get('versions', {}), 'Exposed requires schema 2')
+        return V1_ADAPTERS
+    exposed = data.get('versions', {}).get('exposed')
+    require(isinstance(exposed, str) and exposed.strip(), 'Missing Exposed version')
+    return ADAPTERS
+
+
+def validate_rows(rows, adapters):
+    """Validate each workload separately so missing cells cannot cancel out extra cells."""
+    require(set(rows) == set(WORKLOADS), 'Incomplete measurements')
+    for name, row in rows.items():
+        require(set(row) == set(adapters), f'{name}: expected {len(adapters)} adapters')
+        count = (5 if name.startswith('insert') else 10) if WORKLOADS[name].write else 3
+        for raw in row.values():
+            samples(raw, count)
 
 
 def matrix(directory):
@@ -99,21 +124,14 @@ def validate(db):
     """Reject incomplete shards and unexpected fields before publishing any result."""
     require(set(db) == {'matrix', 'paired', 'server'}, 'Unexpected fields in shard')
     require(re.fullmatch(r'[0-9]+(?:\.[0-9]+){1,3}', db['server']), 'Invalid server version')
-    require(set(db['matrix']) == set(WORKLOADS), 'Incomplete measurements')
+    validate_rows(db['matrix'], ADAPTERS)
     require(set(db['paired']) == set(WORKLOADS), 'Incomplete block pairs')
-    for name, row in db['matrix'].items():
-        require(set(row) == set(ADAPTERS), 'Expected six adapters')
-        case = WORKLOADS.get(name)
-        count = (5 if name.startswith('insert') else 10) if case and case.write else 3
-        for raw in row.values():
-            samples(raw, count)
-        if case:
-            groups = db['paired'][name]
-            require(set(groups) == {'baseline', 'candidate'}, 'Unknown side')
-            for forks in groups.values():
-                require(len(forks) == BLOCKS, 'Expected five forks')
-                for fork in forks:
-                    samples(fork, case.iterations)
+    for name, groups in db['paired'].items():
+        require(set(groups) == {'baseline', 'candidate'}, 'Unknown side')
+        for forks in groups.values():
+            require(len(forks) == BLOCKS, 'Expected five forks')
+            for fork in forks:
+                samples(fork, WORKLOADS[name].iterations)
 
 
 def identity():
@@ -159,12 +177,14 @@ def merge(directory, destination):
         validate(shard['data'])
         results[engine] = shard['data']
     catalog = tomllib.loads(Path('libs.versions.toml').read_text())['versions']
-    keys = ('kronos', 'kotlin', 'hibernate', 'mybatisPlus', 'jimmer', 'ktorm', 'jmh', 'druid',
+    keys = ('kronos', 'kotlin', 'hibernate', 'mybatisPlus', 'exposed', 'jimmer', 'ktorm', 'jmh', 'druid',
             'mysql-jdbc-driver', 'postgresql-jdbc-driver')
     versions = {key: catalog[key] if isinstance(catalog[key], str) else catalog[key]['strictly'] for key in keys}
     timestamp = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
-    write(destination, dict(schemaVersion=FORMAT, unit='us/op', publishedAt=timestamp, **meta,
-                            versions=versions, databases=results))
+    report = dict(schemaVersion=FORMAT, unit='us/op', publishedAt=timestamp, **meta,
+                  versions=versions, databases=results)
+    report_adapters(report)
+    write(destination, report)
 
 
 if __name__ == '__main__':

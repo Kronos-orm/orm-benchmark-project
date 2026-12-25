@@ -27,4 +27,12 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "orm-benchmark-project"
-include(":benchmark-convention", ":kronos-benchmark", ":jpa-benchmark", ":jimmer-benchmark", ":ktorm-benchmark", ":mybatis-benchmark")
+include(
+    ":benchmark-convention",
+    ":kronos-benchmark",
+    ":jpa-benchmark",
+    ":jimmer-benchmark",
+    ":ktorm-benchmark",
+    ":mybatis-benchmark",
+    ":exposed-benchmark",
+)

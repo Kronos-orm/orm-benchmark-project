@@ -712,7 +712,22 @@ class ContractTests(unittest.TestCase):
             self.assertIn(required,publish)
         self.assertLess(publish.index('validate_publication.py'),publish.index('JamesIves/github-pages-deploy-action'))
         writers=[path.name for path in (ci.ROOT/'.github/workflows').glob('*.yml') if 'contents: write' in path.read_text()]
-        self.assertEqual(writers,['measure-sealed.yml'])
+        # The sealed matrix and the dual website report have separate, narrowly scoped publishers.
+        self.assertCountEqual(writers, ['measure-sealed.yml', 'experiment.yml'])
+        dual = (ci.ROOT / '.github/workflows/experiment.yml').read_text()
+        blocks = __import__('re').split(r'(?m)^  ([a-z0-9_-]+):\n', dual.split('jobs:\n', 1)[1])
+        report = dict(zip(blocks[1::2], blocks[2::2]))['publish-report']
+        self.assertEqual(dual.count('contents: write'), 1)
+        for required in ['contents: write', 'needs: benchmark-report', "github.event_name == 'workflow_dispatch'",
+                         "inputs.mode == 'dual'", "github.repository == 'Kronos-orm/orm-benchmark-project'",
+                         "github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/codex/postgres-orm-050'",
+                         'data.run !== process.env.GITHUB_RUN_ID', 'data.benchmark !== context.sha',
+                         'data.candidate !== process.env.EXPECTED_KRONOS_SHA', "const ref = 'heads/benchmarkresult'",
+                         "const path = 'benchmark.json'", 'force: false']:
+            self.assertIn(required, report)
+        self.assertNotIn('actions/checkout', report)
+        self.assertNotIn('run:', report)
+        self.assertLess(report.index('Missing adapter or mismatched workloads'), report.index('git.createTree'))
         for workflow in ['measure-sealed.yml','diagnostics.yml','calibration.yml']:
             self.assertIn('branches: [main]',(ci.ROOT/'.github/workflows'/workflow).read_text())
 

@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit;
 public class ExtendedBenchmark {
     @State(Scope.Benchmark)
     public static class Shared {
-        @Param({"Jdbc","Kronos","Jpa","Jimmer","Ktorm","Mybatis"}) public String orm;
+        @Param({"Jdbc","Kronos","Jpa","Jimmer","Ktorm","Mybatis","Exposed"}) public String orm;
         DruidDataSource pool;
         @Setup public void open() throws Exception {
             pool=DataSourceHelper.openPool();
@@ -58,8 +58,13 @@ public class ExtendedBenchmark {
     @Benchmark @BenchmarkMode(Mode.SingleShotTime) @Threads(1)
     public void write(Writer worker){ mutate(worker.executor,worker.op); }
 
+    static Class<? extends ExtendedExecutor> adapterClass(String orm) throws ClassNotFoundException {
+        return Class.forName("com.kotlinorm.ext." + orm + "Extended", false, ExtendedBenchmark.class.getClassLoader())
+                .asSubclass(ExtendedExecutor.class);
+    }
+
     static ExtendedExecutor create(String orm) throws Exception {
-        return (ExtendedExecutor) Class.forName("com.kotlinorm.ext."+orm+"Extended").getConstructor().newInstance();
+        return adapterClass(orm).getConstructor().newInstance();
     }
 
     static Object readRows(ExtendedExecutor executor,String op){

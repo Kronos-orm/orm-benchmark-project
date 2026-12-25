@@ -9,6 +9,9 @@ from unittest.mock import patch
 os.environ.setdefault('PROFILE_DIR', '/tmp')
 os.environ.setdefault('JAVA_HOME', '/tmp')
 import benchmark_report as report
+import base_matrix
+import extended
+import supplement
 
 
 def cell(method, params, threads, iterations, write=False, paired=False):
@@ -43,6 +46,19 @@ def fixture(directory):
 
 
 class ReportTest(unittest.TestCase):
+    def test_all_dual_suites_require_the_seventh_adapter(self):
+        self.assertEqual(report.ADAPTERS, ('Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis', 'Exposed'))
+        self.assertEqual(extended.orms, report.ADAPTERS)
+        self.assertEqual(supplement.orms, report.ADAPTERS)
+        self.assertEqual(supplement.OPS, report.EXTRA)
+        self.assertEqual(extended.OPERATIONS['read'], ('page', 'seek', 'join', 'load'))
+        self.assertEqual(extended.OPERATIONS['write'], ('batch', 'update', 'delete'))
+        # A successful legacy pilot does not prove that Exposed passed SQL and resource checks.
+        with patch.object(base_matrix, 'invoke', return_value=True), patch.object(
+                base_matrix.ci, 'read_json', return_value=dict(status='PASS', adapters=list(report.V1_ADAPTERS))):
+            with self.assertRaisesRegex(ValueError, 'base validation'):
+                base_matrix.validate('fixture')
+
     def test_numeric_round_trip_and_mixed_run_rejection(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(
                 os.environ, GITHUB_SHA='a' * 40, EXPECTED_KRONOS_SHA='b' * 40, GITHUB_RUN_ID='42', GITHUB_RUN_ATTEMPT='1'):
@@ -54,7 +70,16 @@ class ReportTest(unittest.TestCase):
             output = root / 'benchmark.json'
             report.merge(root, output)
             self.assertNotIn('private-jvm-flag', output.read_text())
-            self.assertEqual(27, len(json.loads(output.read_text())['databases']['postgres']['matrix']))
+            document = report.read(output)
+            self.assertEqual(document['schemaVersion'], 2)
+            self.assertTrue(document['versions']['exposed'])
+            self.assertEqual(report.report_adapters(document), (*report.V1_ADAPTERS, 'Exposed'))
+            rows = [row for engine in document['databases'].values() for row in engine['matrix'].values()]
+            self.assertEqual(len(rows), 54)
+            self.assertEqual(sum(len(row) for row in rows), 378)
+            self.assertEqual(sum(len(raw) for row in rows for raw in row.values()), 1484)
+            for row in rows:
+                self.assertEqual(set(row), set(report.ADAPTERS))
             self.assertLess(output.stat().st_size, 900000)
             with patch.dict(os.environ, GITHUB_RUN_ID='43'), self.assertRaises(ValueError):
                 report.merge(root, output)
@@ -63,6 +88,25 @@ class ReportTest(unittest.TestCase):
             db['paired']['countChildren']['candidate'].pop()
             with self.assertRaises(ValueError):
                 report.validate(db)
+
+    def test_new_shards_must_have_exposed_in_each_kind_of_workload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root)
+            db = dict(server='17.12', matrix=report.matrix(root), paired=report.paired(root))
+            for name in ('entity1', 'insert100', 'join4', 'batch1', 'grouped'):
+                with self.subTest(name=name):
+                    row = db['matrix'][name]
+                    row['Other'] = row.pop('Exposed')
+                    with self.assertRaisesRegex(ValueError, name):
+                        report.validate(db)
+                    row['Exposed'] = row.pop('Other')
+
+    def test_schema_requires_exposed_version_only_for_v2(self):
+        for version, versions in [(1, {'exposed': '1.6.2'}), (2, {}), (2, {'exposed': ' '}),
+                                  (2, {'exposed': 1}), (True, {}), (3, {})]:
+            with self.subTest(version=version, versions=versions), self.assertRaises(ValueError):
+                report.report_adapters(dict(schemaVersion=version, versions=versions))
 
     def test_incomplete_wrong_units_non_numeric_and_duplicates(self):
         with tempfile.TemporaryDirectory() as directory:

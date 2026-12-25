@@ -383,6 +383,8 @@ jobs:
           pattern: benchmark-shard-*
           merge-multiple: true
           path: shards
+      - name: Check dual-report schema and rolling baseline compatibility
+        run: PYTHONPATH=scripts python3 -B -m unittest test_benchmark_report test_rolling_baseline
       - run: python3 -B scripts/benchmark_report.py merge
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -418,9 +420,24 @@ jobs:
             const fs = require('node:fs')
             const content = fs.readFileSync('publication/benchmark.json', 'utf8')
             const data = JSON.parse(content)
-            if (content.length > 900000 || data.schemaVersion !== 1 ||
+            if (content.length > 900000 || data.schemaVersion !== 2 || data.unit !== 'us/op' ||
+                typeof data.versions?.exposed !== 'string' || !data.versions.exposed.trim() ||
                 data.run !== process.env.GITHUB_RUN_ID || data.benchmark !== context.sha ||
                 data.candidate !== process.env.EXPECTED_KRONOS_SHA) throw new Error('Wrong benchmark artifact')
+            // Validate the downloaded artifact without checking out or executing benchmark code.
+            const adapters = ['Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis', 'Exposed']
+            const workloads = Object.keys(data.databases.mysql.matrix)
+            if (workloads.length !== 27 || Object.keys(data.databases).length !== 2) {
+              throw new Error('Incomplete database matrix')
+            }
+            for (const engine of ['mysql', 'postgres']) {
+              const matrix = data.databases[engine].matrix
+              if (Object.keys(matrix).length !== workloads.length || workloads.some(name => {
+                const row = matrix[name]
+                return !row || Object.keys(row).length !== adapters.length ||
+                  adapters.some(key => !Array.isArray(row[key]) || !row[key].length)
+              })) throw new Error('Missing adapter or mismatched workloads')
+            }
             const git = github.rest.git
             const ref = 'heads/benchmarkresult'
             const path = 'benchmark.json'

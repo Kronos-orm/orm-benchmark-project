@@ -3,6 +3,7 @@ package com.kotlinorm.benchmark;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.alibaba.druid.pool.DruidDataSource;
 import com.kotlinorm.BenchmarkExecutor;
+import org.openjdk.jmh.annotations.Param;
 import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
@@ -10,9 +11,23 @@ import java.util.*;
 /** Fails the entire gate if any adapter disagrees on values, SQL, transactions or resources. */
 public final class ValidateBenchmark {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final List<String> ORMS = List.of("Jdbc", "Kronos", "Jpa", "Jimmer", "Ktorm", "Mybatis");
+    private static final List<String> ORMS = List.of("Jdbc", "Kronos", "Jpa", "Jimmer", "Ktorm", "Mybatis", "Exposed");
+
+    /** JMH reads literal parameter lists. Require every suite and reflective adapter before seeding a database. */
+    private static void checkAdapters() throws ReflectiveOperationException {
+        for (Class<?> state : List.of(ReadBenchmark.class, InsertBenchmark.class, ExtendedBenchmark.Shared.class, SupplementBenchmark.class)) {
+            Param param = state.getField("orm").getAnnotation(Param.class);
+            if (param == null || !ORMS.equals(Arrays.asList(param.value()))) {
+                throw new IllegalStateException("Adapter list differs in " + state.getName());
+            }
+        }
+        for (String orm : ORMS) {
+            ExtendedBenchmark.adapterClass(orm).getConstructor();
+        }
+    }
 
     public static void main(String[] args) throws Exception {
+        checkAdapters();
         if (args.length == 1 && args[0].equals("--sql-contract")) {
             sqlContract();
             return;
@@ -143,6 +158,9 @@ public final class ValidateBenchmark {
         String spaced = prefix + "where (u1_0.id >= ? and u1_0.id < ?) order by u1_0.id asc";
         checkQuery(queryEvents(compact, 2), "entity", 1, 100);
         checkQuery(queryEvents(spaced, 2), "entity", 1, 100);
+        // The Exposed DSL can qualify each column and wrap each range bound separately.
+        String qualified = "SELECT tb_user.name FROM tb_user WHERE (tb_user.id >= ?) AND (tb_user.id < ?) ORDER BY tb_user.id ASC";
+        checkQuery(queryEvents(qualified, 2), "scalar", 1, 100);
         List<String> invalid = List.of(compact.replace(">=", ">"), compact.replace(" and ", " or "), compact + " desc",
                                       compact.replace("id>=?", "id>='?'"), compact.replace("id<?", "id<:named"));
         for (String sql : invalid) {

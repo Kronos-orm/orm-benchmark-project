@@ -27,7 +27,7 @@ def audit(cp):
             errors.append(orm + '/' + op)
     if errors:
         raise RuntimeError('Incomplete supplemental audit ' + ', '.join(errors))
-    print('::notice title=Supplement audit::6 adapters x 8 cases x 2 calls; one SQL each; no leaked connections')
+    print(f'::notice title=Supplement audit::{len(orms)} adapters x {len(OPS)} cases x 2 calls; one SQL each; no leaked connections')
 
 
 def measure(cp):

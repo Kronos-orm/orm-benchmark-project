@@ -10,23 +10,19 @@ from tempfile import NamedTemporaryFile
 
 os.environ.setdefault('PROFILE_DIR', os.curdir)
 os.environ.setdefault('JAVA_HOME', os.curdir)
-from benchmark_report import ADAPTERS, ENGINES, WORKLOADS, require, samples
+from benchmark_report import ENGINES, report_adapters, require, validate_rows
 
 
 def validate_matrix(data):
     """Compare like with like. Never let partial, invalid or paired-only data replace a complete matrix."""
-    require(data['unit'] == 'us/op' and data['schemaVersion'] == 1, 'Different protocol')
+    require(data['unit'] == 'us/op', 'Different protocol')
+    adapters = report_adapters(data)
     require(re.fullmatch('[0-9a-f]{40}', data['candidate']), 'Missing candidate identity')
     require(datetime.fromisoformat(data['publishedAt']).utcoffset() is not None, 'Missing timezone')
     require(set(data['databases']) == set(ENGINES), 'Expected both engines')
     for db in data['databases'].values():
         require(re.fullmatch(r'\d+(?:\.\d+)+', db['server']), 'Missing database version')
-        require(set(db['matrix']) == set(WORKLOADS), 'Missing workload')
-        for name, cells in db['matrix'].items():
-            require(set(cells) == set(ADAPTERS), 'Expected six adapters')
-            count = (5 if name.startswith('insert') else 10) if WORKLOADS[name].write else 3
-            for raw in cells.values():
-                samples(raw, count)
+        validate_rows(db['matrix'], adapters)
 
 
 def promote(data, directory):
@@ -38,6 +34,7 @@ def promote(data, directory):
     if pointer.exists():
         previous = json.loads(pointer.read_text())
         validate_matrix(previous)
+        require(data['schemaVersion'] >= previous['schemaVersion'], 'Cannot downgrade matrix schema')
         if data == previous:
             return None
         require(datetime.fromisoformat(data['publishedAt']) > datetime.fromisoformat(previous['publishedAt']),

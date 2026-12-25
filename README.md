@@ -1,17 +1,46 @@
 # ORM benchmark
 
-JMH comparisons of Kronos, Hibernate, Jimmer, Ktorm, MyBatis-Plus and typed JDBC on MySQL.
+JMH comparisons of Kronos, Hibernate, Jimmer, Ktorm, MyBatis-Plus and Exposed against typed JDBC on MySQL and PostgreSQL.
 
 [Performance report](https://github.com/Kronos-orm/orm-benchmark-project/blob/result/readme.md) · [CI](https://github.com/Kronos-orm/orm-benchmark-project/actions)
 
-## Kronos 0.5.0 comparison
+## Dual-database comparison
 
-Run `experiment.yml` on this branch with mode `pilot`. Set both `kronos_ref` and
-`expected_kronos_sha` to the same full Kronos commit. The producer checks the
-Kotlin and Kronos versions against `libs.versions.toml` and seals all six adapters.
-After validation, the job summary shows eight MySQL workloads in microseconds
-per operation. This single-fork pilot is exploratory. The historical report and
-its sealed inputs remain tied to their original revisions.
+Run `experiment.yml` in `dual` mode with the verified pilot’s `producer_run_id` and full `expected_kronos_sha`. Use a matching `kronos_ref`. Each engine runs on a separate disposable database. The current report uses schema v2 and contains 27 workloads × 7 implementations × 2 engines, or 378 scores. Archived v1 reports contain six implementations.
+
+| Suite | Workloads per engine | Scope |
+| --- | ---: | --- |
+| Base | 8 | Entity, map and scalar reads of 1 or 100 rows, plus transactions with 1 or 100 individual inserts |
+| Extended | 11 | Offset and keyset pagination, JOIN and relationship loading at 1 and 4 threads, plus batch insert, update and delete |
+| Supplement | 8 | Primary-key hit and miss, IN with 10 or 100 keys, first filtered row, filtered page, count and grouped count |
+
+Exposed uses the JDBC DSL through the same Druid pool, driver and fixture settings as the other implementations. The [base adapter](exposed-benchmark/src/main/kotlin/com/kotlinorm/exposedBenchmark/ExposedExecutor.kt) and [extended adapter](exposed-benchmark/src/main/kotlin/com/kotlinorm/ext/ExposedExtended.kt) share the version in `libs.versions.toml`.
+
+Offset and keyset pages return the same 100 parents. JOIN returns those parents and their 400 children in one query. Relationship loading uses two queries. Kronos, Hibernate and Jimmer use mapped associations. JDBC, MyBatis, Ktorm and Exposed assemble the rows explicitly. Concurrent reads share a pool with four connections. Extended writes target an independent range of 100 rows without children. Each transaction includes its commit. Only batch insert uses JDBC batching.
+
+### Verify the adapters before timing
+
+Use JDK 21 and set `KRONOS_CANDIDATE_REPO` to the approved isolated candidate repository. The first check verifies JMH adapter discovery and the SQL contract without opening a database.
+
+```sh
+./gradlew --no-daemon --write-locks classes writeRuntimeClasspath
+cp=$(cat build/runtime-classpath.txt)
+java -cp "$cp" com.kotlinorm.benchmark.ValidateBenchmark --sql-contract
+```
+
+Run the following separately with `ORM_DB=mysql` and `ORM_DB=postgres`, each with its own `BENCH_DB_PASSWORD` from the disposable environment. **These checks recreate fixture tables** in `orm_benchmark_040` on loopback port 13307 or 15432. The audit checks SQL executions, row values, batching, commits and connection release outside timing.
+
+```sh
+set -e
+: "${ORM_DB:?choose mysql or postgres}"
+verify() { java -Duser.timezone=UTC -cp "$cp" "com.kotlinorm.benchmark.$1" "$2"; }
+verify ValidateBenchmark "build/validation/$ORM_DB"
+verify ExtendedBenchmark seed
+for orm in Jdbc Kronos Jpa Jimmer Ktorm Mybatis Exposed; do
+    verify ExtendedBenchmark "$orm"
+    verify SupplementBenchmark "$orm"
+done
+```
 
 ## Historical formal run
 
@@ -28,11 +57,3 @@ CI validates SQL and results, retains raw JSON/CSV and commands, verifies real-c
 协议记录在 `config/formal.json`。读取覆盖两种表规模、返回行数、投影和访问分布；写入计入逐行 INSERT 与 COMMIT，TRUNCATE、数据准备和校验在计时外。JDBC、驱动、连接池和数据库配置统一。
 
 报告由同一份统计数据生成 Markdown、图表和可下载证据。首页保留三个预先指定的关键场景，完整中英文结果按需打开；五个 block 的均值和区间保留全部样本。
-
-## Extended comparison
-
-Use the isolated `extended` workflow mode on this branch with the pinned 263db681a candidate. It recovers the authenticated seventh pilot Maven repository, builds all adapters, then seeds two separate tables in disposable MySQL. The original benchmark and formal schedule stay separate.
-
-The 66 cells cover six adapters, four read shapes at one and four threads, and three single-thread transactional mutations. Offset and keyset pages return the same 100 parents. JOIN and relationship loading return those parents and their 400 children. Kronos, Hibernate and Jimmer use mapped associations. JDBC, MyBatis and Ktorm assemble two set queries explicitly. Writes use an independent 100-row range without children. Only the batch case uses JDBC batching. The original 100-insert case still executes 100 individual statements.
-
-The audit proxy records executions, batch additions and commits before timing. The timed path uses the original pool settings with capacity raised to four. Read means use a single fork with two one-second warmups and three measured seconds. Each write fork uses five warmup and ten measured transactions with setup and readback outside timing. Treat results as exploratory.

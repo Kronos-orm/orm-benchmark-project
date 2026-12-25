@@ -17,6 +17,7 @@ dependencies {
     implementation(project(":jimmer-benchmark"))
     implementation(project(":ktorm-benchmark"))
     implementation(project(":mybatis-benchmark"))
+    implementation(project(":exposed-benchmark"))
     implementation(libs.driver.jdbc.mysql)
     runtimeOnly(libs.driver.jdbc.postgresql)
     implementation(libs.druid)
@@ -49,7 +50,8 @@ tasks.register<JavaExec>("validateBenchmark") {
 }
 
 tasks.register("writeRuntimeClasspath") {
-    dependsOn(tasks.classes)
+    // The extended adapters are discovered reflectively. Build the runtime JARs even on a clean checkout.
+    dependsOn(tasks.classes, configurations.runtimeClasspath)
     val target = layout.buildDirectory.file("runtime-classpath.txt")
     outputs.file(target)
     doLast { target.get().asFile.writeText(sourceSets.main.get().runtimeClasspath.filter { it.exists() }.asPath) }

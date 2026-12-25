@@ -1,4 +1,4 @@
-"""Measure six adapters on the same eight base workloads in a disposable CI database."""
+"""Measure all adapters on the same eight base workloads in a disposable CI database."""
 import json
 import math
 import os
@@ -7,6 +7,7 @@ import statistics
 from pathlib import Path
 
 import ci_experiment as ci
+from benchmark_report import ADAPTERS
 from extended import invoke, java, root
 
 
@@ -17,7 +18,8 @@ def validate(cp):
     snapshot = root / 'base-environment.json'
     if not invoke(base + ['com.kotlinorm.benchmark.ValidateBenchmark', directory], 'base-validation'):
         raise RuntimeError('Base validation failed')
-    if ci.read_json(directory / 'PASS.json')['status'] != 'PASS':
+    gate = ci.read_json(directory / 'PASS.json')
+    if gate['status'] != 'PASS' or gate.get('adapters') != list(ADAPTERS):
         raise ValueError('Missing successful base validation')
     if not invoke(base + ['com.kotlinorm.benchmark.InspectEnvironment', snapshot], 'base-environment'):
         raise RuntimeError('Environment inspection failed')
@@ -64,17 +66,17 @@ def main():
     cp = Path('build/runtime-classpath.txt').read_text().strip()
     validate(cp)
 
-    report = ['| Workload | Rows | ' + ' | '.join(ci.ORMS) + ' |', '|---|---:|' + '---:|' * len(ci.ORMS)]
+    report = ['| Workload | Rows | ' + ' | '.join(ADAPTERS) + ' |', '|---|---:|' + '---:|' * len(ADAPTERS)]
     for kind, params in ci.cases('pilot'):
         # Repeat the seeded per-workload shuffle from ci_experiment on both databases.
-        order = ci.ORMS.copy()
+        order = list(ADAPTERS)
         random.Random(str(ci.SEED) + json.dumps(params, sort_keys=True)).shuffle(order)
         scores = {orm: measure(cp, kind, dict(orm=orm, **params)) for orm in order}
-        values = ' | '.join(f'{scores[orm]:.3f}' for orm in ci.ORMS)
+        values = ' | '.join(f'{scores[orm]:.3f}' for orm in ADAPTERS)
         rows = params.get('resultRows', params.get('transactionRows'))
         report.append(f"| {params.get('projection', 'insert')} | {rows} | {values} |")
-    if len(report) != 10 or len(set(ci.ORMS)) != 6:
-        raise ValueError('Expected eight workloads and six implementations')
+    if len(report) != 10:
+        raise ValueError('Expected eight workloads')
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
         print(f'## {database} · mean µs/op\n', *report, '', sep='\n', file=output)
     print('::notice title=Base mean::' + '%0A'.join(report))

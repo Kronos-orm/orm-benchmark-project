@@ -98,7 +98,7 @@ def runtime_source_snapshot(bundle,out):
     originals=list(bundle.glob('source-*.tar.gz'))
     if len(originals)!=1:raise ValueError('Expected one original runtime source archive')
     original=originals[0];target=out/(original.name.removesuffix('.tar.gz')+'-jvm.tar.gz');included={}
-    directories={'src','gradle','benchmark-convention','jimmer-benchmark','jpa-benchmark','kronos-benchmark','ktorm-benchmark','mybatis-benchmark'}
+    directories={'src','gradle','benchmark-convention','jimmer-benchmark','jpa-benchmark','kronos-benchmark','ktorm-benchmark','mybatis-benchmark','exposed-benchmark'}
     root_files={'build.gradle.kts','settings.gradle.kts','libs.versions.toml','gradle.properties','gradlew','gradlew.bat','gradle.lockfile'}
     with tarfile.open(original) as source,tarfile.open(target,'w:gz') as destination:
         for member in source.getmembers():

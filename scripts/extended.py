@@ -3,11 +3,15 @@ import os, re, sys, subprocess, math
 from pathlib import Path
 import profile_kronos as p
 import ci_experiment as ci
+from benchmark_report import ADAPTERS, EXTENDED, WORKLOADS
 
 root=p.PRIVATE
-target='com.kotlinorm.benchmark.ExtendedBenchmark'
+target=EXTENDED
 java=p.JAVA
-orms=['Jdbc','Kronos','Jpa','Jimmer','Ktorm','Mybatis']
+orms=ADAPTERS
+OPERATIONS = {action: tuple(case.params['op'] for case in WORKLOADS.values()
+                            if case.method == f'{target}.{action}' and case.threads == 1)
+              for action in ('read', 'write')}
 
 def invoke(cmd,label):
     """Report only exception classes, safe audit counters and frame locations on failure."""
@@ -20,7 +24,7 @@ def invoke(cmd,label):
     return True
 
 def main():
-    """Do not time any cell until all six pass the independent data and SQL preflight."""
+    """Do not time any cell until all adapters pass the independent data and SQL preflight."""
     cp=Path('build/runtime-classpath.txt').read_text().strip()
     base=[java,*ci.JVM_ARGS,'-cp',cp,target]
     if not invoke(base+['seed'],'seed'): raise RuntimeError('seed')
@@ -31,7 +35,8 @@ def main():
             valid=False
             continue
         audit=re.findall(r'^AUDIT (\w+ \d+ \d+ \d+)$',(root/(orm+'.log')).read_text(),re.M)
-        if len(audit)!=7: raise ValueError(orm)
+        if tuple(line.split()[0] for line in audit) != OPERATIONS['read'] + OPERATIONS['write']:
+            raise ValueError('Incomplete adapter audit for ' + orm)
         audits.append(orm+' '+'; '.join(audit))
     print('::notice title=Extended validation::'+'%0A'.join(audits))
     if not valid: raise RuntimeError('Adapter validation failed')
@@ -48,8 +53,13 @@ def main():
             metric=item['primaryMetric']
             if item['threads']!=threads or metric['scoreUnit']!='us/op' or not math.isfinite(metric['score']):
                 raise ValueError('Bad metric')
-            scores.setdefault(item['params']['op'],{})[item['params']['orm']]=metric['score']
-        if len(scores)!=(4 if action=='read' else 3): raise ValueError('Incomplete')
+            row = scores.setdefault(item['params']['op'], {})
+            orm = item['params']['orm']
+            if orm in row:
+                raise ValueError('Duplicate adapter measurement')
+            row[orm] = metric['score']
+        if set(scores) != set(OPERATIONS[action]) or any(set(row) != set(orms) for row in scores.values()):
+            raise ValueError('Incomplete extended matrix')
         for op,row in scores.items():
             report.append(str(threads)+' '+op+' '+' '.join(f'{orm}={row[orm]:.3f}' for orm in orms))
 

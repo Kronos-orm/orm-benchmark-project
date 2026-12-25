@@ -18,7 +18,7 @@ import java.util.stream.IntStream;
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
 @BenchmarkMode(Mode.AverageTime)
 public class SupplementBenchmark {
-    @Param({"Jdbc", "Kronos", "Jpa", "Jimmer", "Ktorm", "Mybatis"}) public String orm;
+    @Param({"Jdbc", "Kronos", "Jpa", "Jimmer", "Ktorm", "Mybatis", "Exposed"}) public String orm;
     @Param({"lookupHit", "lookupMiss", "in10", "in100", "firstFiltered", "filteredPage", "countChildren", "grouped"})
     public String op;
     private DruidDataSource pool;

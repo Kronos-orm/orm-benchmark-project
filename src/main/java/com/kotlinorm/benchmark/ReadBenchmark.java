@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 @Fork(value = 5, jvmArgsAppend = {"-Xms1g", "-Xmx1g", "-XX:+UseG1GC", "-Duser.timezone=UTC"})
 @Threads(1)
 public class ReadBenchmark {
-    @Param({"Jdbc", "Kronos", "Jpa", "Jimmer", "Ktorm", "Mybatis"}) public String orm;
+    @Param({"Jdbc", "Kronos", "Jpa", "Jimmer", "Ktorm", "Mybatis", "Exposed"}) public String orm;
     @Param({"entity", "map", "scalar"}) public String projection;
     @Param({"1000", "100000"}) public int tableRows;
     @Param({"1", "100"}) public int resultRows;

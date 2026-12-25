@@ -1,11 +1,12 @@
 package com.kotlinorm.benchmark;
 
 import com.alibaba.druid.pool.DruidDataSource;
+import com.kolinorm.ktormBenchmark.KtromExecutor;
 import com.kotlinorm.BenchmarkExecutor;
+import com.kotlinorm.exposedBenchmark.ExposedExecutor;
 import com.kotlinorm.jimmerBenchmark.JimmerBenchmark;
 import com.kotlinorm.jpaBenchmark.JpaExecutor;
 import com.kotlinorm.kronosBenchmark.KronosExecutor;
-import com.kolinorm.ktormBenchmark.KtromExecutor;
 import com.kotlinorm.mybatisBenchmark.MybatisExecutor;
 
 /** Fixed local endpoint: no route to a user's existing database is accepted. */
@@ -72,6 +73,7 @@ public final class DataSourceHelper {
             case "Jimmer" -> new JimmerBenchmark();
             case "Ktorm" -> new KtromExecutor();
             case "Mybatis" -> new MybatisExecutor();
+            case "Exposed" -> new ExposedExecutor();
             default -> throw new IllegalArgumentException("Unknown ORM: " + name);
         };
     }

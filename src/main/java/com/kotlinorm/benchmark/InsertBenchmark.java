@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 @Fork(value = 5, jvmArgsAppend = {"-Xms1g", "-Xmx1g", "-XX:+UseG1GC", "-Duser.timezone=UTC"})
 @Threads(1)
 public class InsertBenchmark {
-    @Param({"Jdbc", "Kronos", "Jpa", "Jimmer", "Ktorm", "Mybatis"}) public String orm;
+    @Param({"Jdbc", "Kronos", "Jpa", "Jimmer", "Ktorm", "Mybatis", "Exposed"}) public String orm;
     @Param({"1", "100"}) public int transactionRows;
     private DruidDataSource pool;
     private BenchmarkExecutor executor;
