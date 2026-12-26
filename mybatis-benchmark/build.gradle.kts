@@ -9,4 +9,5 @@ dependencies {
     implementation(project(":benchmark-convention"))
     implementation(libs.mybatis.plus)
     implementation(libs.mybatis.core)
+    implementation(libs.mybatis.dynamic.sql)
 }

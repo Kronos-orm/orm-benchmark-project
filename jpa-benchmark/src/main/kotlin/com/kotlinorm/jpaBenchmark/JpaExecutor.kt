@@ -3,11 +3,15 @@ package com.kotlinorm.jpaBenchmark
 import com.kotlinorm.BenchmarkExecutor
 import com.kotlinorm.FixtureRow
 import com.kotlinorm.jpaBenchmark.pojo.User
+import jakarta.persistence.criteria.CriteriaBuilder
+import jakarta.persistence.criteria.Root
+import jakarta.persistence.criteria.Selection
 import org.hibernate.SessionFactory
 import org.hibernate.boot.MetadataSources
 import org.hibernate.boot.registry.StandardServiceRegistry
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder
 import javax.sql.DataSource
+import kotlin.reflect.KProperty1
 
 class JpaExecutor : BenchmarkExecutor {
     private lateinit var registry: StandardServiceRegistry
@@ -36,21 +40,48 @@ class JpaExecutor : BenchmarkExecutor {
         }
     }
 
-    override fun queryEntities(firstId: Int, rowCount: Int): List<Any> = factory.openSession().use {
-        it.createQuery("from User u where u.id >= :first and u.id < :end order by u.id", User::class.java)
-            .setParameter("first", firstId).setParameter("end", firstId + rowCount).resultList
+    /** Build each projection over the same half-open range in a fresh persistence context. */
+    private inline fun <R : Any> queryUsers(
+        firstId: Int,
+        rowCount: Int,
+        resultType: Class<R>,
+        projection: (CriteriaBuilder, Root<User>) -> Selection<out R>
+    ): List<R> = factory.openSession().use { session ->
+        val cb: CriteriaBuilder = session.criteriaBuilder
+        val query = cb.createQuery(resultType)
+        val user = query.from(User::class.java)
+        val id = user.get<Int>(User::id.name)
+        val first = cb.parameter(Int::class.javaObjectType, "first")
+        val end = cb.parameter(Int::class.javaObjectType, "end")
+        query.select(projection(cb, user))
+            .where(cb.ge(id, first), cb.lt(id, end))
+            .orderBy(cb.asc(id))
+        session.createQuery(query).setParameter(first, firstId).setParameter(end, firstId + rowCount).resultList
     }
+
+    override fun queryEntities(firstId: Int, rowCount: Int): List<Any> =
+        queryUsers(firstId, rowCount, User::class.java) { _, user -> user }
+
+    /** Hibernate uses these selection aliases as the keys of its native map projection. */
+    private fun <T> Root<User>.column(property: KProperty1<User, T>): Selection<T> =
+        get<T>(property.name).alias(property.name)
 
     @Suppress("UNCHECKED_CAST")
-    override fun queryMaps(firstId: Int, rowCount: Int): List<Map<String, Any?>> = factory.openSession().use {
-        it.createQuery("select new map(u.id as id, u.uid as uid, u.name as name, u.age as age, u.sex as sex, u.height as height, u.weight as weight, u.score as score, u.salary as salary, u.birthday as birthday, u.email as email, u.address as address, u.comment as comment, u.version as version, u.deleted as deleted, u.createTime as createTime, u.updateTime as updateTime) from User u where u.id >= :first and u.id < :end order by u.id", Map::class.java)
-            .setParameter("first", firstId).setParameter("end", firstId + rowCount).resultList as List<Map<String, Any?>>
-    }
+    override fun queryMaps(firstId: Int, rowCount: Int): List<Map<String, Any?>> =
+        queryUsers(firstId, rowCount, Map::class.java) { cb, user ->
+            cb.construct(
+                Map::class.java,
+                user.column(User::id), user.column(User::uid), user.column(User::name),
+                user.column(User::age), user.column(User::sex), user.column(User::height),
+                user.column(User::weight), user.column(User::score), user.column(User::salary),
+                user.column(User::birthday), user.column(User::email), user.column(User::address),
+                user.column(User::comment), user.column(User::version), user.column(User::deleted),
+                user.column(User::createTime), user.column(User::updateTime)
+            )
+        } as List<Map<String, Any?>>
 
-    override fun queryNames(firstId: Int, rowCount: Int): List<String> = factory.openSession().use {
-        it.createQuery("select u.name from User u where u.id >= :first and u.id < :end order by u.id", String::class.java)
-            .setParameter("first", firstId).setParameter("end", firstId + rowCount).resultList
-    }
+    override fun queryNames(firstId: Int, rowCount: Int): List<String> =
+        queryUsers(firstId, rowCount, String::class.java) { _, user -> user.get<String>(User::name.name) }
 
     override fun prepareInsert(rows: List<FixtureRow>) {
         users = rows.map { row -> User(

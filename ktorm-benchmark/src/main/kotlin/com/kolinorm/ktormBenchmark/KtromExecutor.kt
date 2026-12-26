@@ -4,16 +4,26 @@ import com.kolinorm.ktormBenchmark.table.Users
 import com.kotlinorm.BenchmarkExecutor
 import com.kotlinorm.FixtureRow
 import org.ktorm.database.Database
+import org.ktorm.database.SqlDialect
 import org.ktorm.dsl.*
 import org.ktorm.logging.NoOpLogger
+import org.ktorm.support.mysql.MySqlDialect
+import org.ktorm.support.postgresql.PostgreSqlDialect
 import javax.sql.DataSource
+
+/** Both drivers are on the classpath. Match the harness dialect explicitly for every suite. */
+internal fun ktormDialect(): SqlDialect = when (val db = System.getenv("ORM_DB")) {
+    null, "mysql" -> MySqlDialect()
+    "postgres" -> PostgreSqlDialect()
+    else -> error("Unsupported ORM_DB: $db")
+}
 
 class KtromExecutor : BenchmarkExecutor {
     private lateinit var database: Database
     private var rows: List<FixtureRow> = emptyList()
 
     override fun init(dataSource: DataSource) {
-        database = Database.connect(dataSource, logger = NoOpLogger)
+        database = Database.connect(dataSource, dialect = ktormDialect(), logger = NoOpLogger)
     }
 
     override fun queryEntities(firstId: Int, rowCount: Int): List<Any> = database.from(Users)

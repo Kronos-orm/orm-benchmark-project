@@ -73,6 +73,7 @@ class ReportTest(unittest.TestCase):
             document = report.read(output)
             self.assertEqual(document['schemaVersion'], 2)
             self.assertTrue(document['versions']['exposed'])
+            self.assertTrue(document['versions']['mybatisDynamicSql'])
             self.assertEqual(report.report_adapters(document), (*report.V1_ADAPTERS, 'Exposed'))
             rows = [row for engine in document['databases'].values() for row in engine['matrix'].values()]
             self.assertEqual(len(rows), 54)

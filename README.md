@@ -14,7 +14,20 @@ Run `experiment.yml` in `dual` mode with the verified pilot’s `producer_run_id
 | Extended | 11 | Offset and keyset pagination, JOIN and relationship loading at 1 and 4 threads, plus batch insert, update and delete |
 | Supplement | 8 | Primary-key hit and miss, IN with 10 or 100 keys, first filtered row, filtered page, count and grouped count |
 
-Exposed uses the JDBC DSL through the same Druid pool, driver and fixture settings as the other implementations. The [base adapter](exposed-benchmark/src/main/kotlin/com/kotlinorm/exposedBenchmark/ExposedExecutor.kt) and [extended adapter](exposed-benchmark/src/main/kotlin/com/kotlinorm/ext/ExposedExtended.kt) share the version in `libs.versions.toml`.
+### How the adapters build queries
+
+Each ORM builds queries through its public APIs inside the measured operation. JDBC is the handwritten SQL baseline. The adapters share the Druid pool settings, database drivers and fixtures.
+
+| Adapter | Query and mutation APIs |
+| --- | --- |
+| Kronos | Kotlin DSL with the Kronos compiler plugin |
+| Hibernate | Jakarta Criteria queries, fetch joins, bulk updates and deletes, plus entity lookup and persistence |
+| Jimmer | Kotlin SQL DSL and entity operations |
+| Ktorm | Kotlin DSL with the official MySQL or PostgreSQL dialect |
+| MyBatis-Plus | BaseMapper and Kotlin wrappers for CRUD, counts and relationship loading. MyBatis Dynamic SQL builds offset and keyset pages, grouped counts and joins. |
+| Exposed | Exposed JDBC DSL |
+
+The archived 0.5.0 measurements predate the DSL conversion. Compare adapters from the same run.
 
 Offset and keyset pages return the same 100 parents. JOIN returns those parents and their 400 children in one query. Relationship loading uses two queries. Kronos, Hibernate and Jimmer use mapped associations. JDBC, MyBatis, Ktorm and Exposed assemble the rows explicitly. Concurrent reads share a pool with four connections. Extended writes target an independent range of 100 rows without children. Each transaction includes its commit. Only batch insert uses JDBC batching.
 

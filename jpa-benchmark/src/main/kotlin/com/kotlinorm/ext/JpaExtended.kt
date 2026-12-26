@@ -12,6 +12,10 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.OneToMany
 import jakarta.persistence.OrderBy
 import jakarta.persistence.Table
+import jakarta.persistence.criteria.CriteriaBuilder
+import jakarta.persistence.criteria.JoinType
+import jakarta.persistence.criteria.Path
+import jakarta.persistence.criteria.Predicate
 import org.hibernate.Session
 import org.hibernate.SessionFactory
 import org.hibernate.annotations.Fetch
@@ -19,6 +23,7 @@ import org.hibernate.annotations.FetchMode
 import org.hibernate.boot.MetadataSources
 import org.hibernate.boot.registry.StandardServiceRegistry
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder
+import org.hibernate.query.Query
 import javax.sql.DataSource
 
 /** The foreign key belongs to the child. Parent writes never persist, update or delete children. */
@@ -76,14 +81,40 @@ class JpaExtended : ExtendedExecutor {
         }
     }
 
+    /** Use the same typed lower and upper parameters for reads and bulk mutations. */
+    private fun CriteriaBuilder.range(key: Path<Int>): Predicate = and(
+        ge(key, parameter(Int::class.javaObjectType, "lo")),
+        lt(key, parameter(Int::class.javaObjectType, "hi"))
+    )
+
+    /** Materialize complete parents in a fresh ordered query, with the mapped fetch policy by default. */
+    private inline fun Session.parents(
+        descending: Boolean = false,
+        fetchChildren: Boolean = false,
+        predicate: CriteriaBuilder.(Path<Int>) -> Predicate? = { null }
+    ): Query<JpaBenchParent> {
+        val cb: CriteriaBuilder = criteriaBuilder
+        val query = cb.createQuery(JpaBenchParent::class.java)
+        val parent = query.from(JpaBenchParent::class.java)
+        if (fetchChildren) {
+            parent.fetch<JpaBenchParent, JpaBenchChild>(JpaBenchParent::children.name, JoinType.INNER)
+        }
+        query.select(parent)
+        val id = parent.get<Int>(JpaBenchParent::id.name)
+        cb.predicate(id)?.let { query.where(it) }
+        query.orderBy(if (descending) cb.desc(id) else cb.asc(id))
+        return createQuery(query)
+    }
+
     override fun page(offset: Int, size: Int): List<ParentRow> = factory.openSession().use { session ->
-        session.createQuery("from JpaBenchParent p order by p.id", JpaBenchParent::class.java)
+        session.parents()
             .setFirstResult(offset).setMaxResults(size).resultList.map { ParentRow(it.id, it.name) }
     }
 
     override fun seek(after: Int, size: Int): List<ParentRow> = factory.openSession().use { session ->
-        session.createQuery("from JpaBenchParent p where p.id > :cursor order by p.id", JpaBenchParent::class.java)
-            .setParameter("cursor", after).setMaxResults(size).resultList.map { ParentRow(it.id, it.name) }
+        session.parents { id ->
+            gt(id, parameter(Int::class.javaObjectType, "cursor"))
+        }.setParameter("cursor", after).setMaxResults(size).resultList.map { ParentRow(it.id, it.name) }
     }
 
     /** A fresh session forces a primary-key lookup for both an existing and a missing row. */
@@ -91,53 +122,61 @@ class JpaExtended : ExtendedExecutor {
         session.find(JpaBenchParent::class.java, id)?.let { ParentRow(it.id, it.name) }
     }
 
-    /** Bind the complete key set, including misses, as one HQL collection parameter. */
+    /** Bind the complete key set, including misses, as one collection parameter. */
     override fun byIds(ids: List<Int>): List<ParentRow> = factory.openSession().use { session ->
-        session.createQuery("from JpaBenchParent p where p.id in (:ids) order by p.id", JpaBenchParent::class.java)
-            .setParameterList("ids", ids).resultList.map { ParentRow(it.id, it.name) }
+        session.parents { id ->
+            id.`in`(parameter(Collection::class.java, "ids"))
+        }.setParameterList("ids", ids).resultList.map { ParentRow(it.id, it.name) }
     }
 
     /** Hibernate applies the row window through the active SQL dialect after filtering and sorting. */
     override fun filtered(first: Int, end: Int, offset: Int, size: Int): List<ParentRow> =
         factory.openSession().use { session ->
-            session.createQuery(
-                "from JpaBenchParent p where p.id >= :lo and p.id < :hi order by p.id desc",
-                JpaBenchParent::class.java
-            ).setParameter("lo", first).setParameter("hi", end)
+            session.parents(descending = true) { id -> range(id) }
+                .setParameter("lo", first).setParameter("hi", end)
                 .setFirstResult(offset).setMaxResults(size).resultList.map { ParentRow(it.id, it.name) }
         }
 
     override fun countChildren(first: Int, end: Int): Long = factory.openSession().use { session ->
-        session.createQuery(
-            "select count(c.id) from JpaBenchChild c where c.parentId >= :lo and c.parentId < :hi",
-            Long::class.javaObjectType
-        ).setParameter("lo", first).setParameter("hi", end).singleResult
+        val cb: CriteriaBuilder = session.criteriaBuilder
+        val query = cb.createQuery(Long::class.javaObjectType)
+        val child = query.from(JpaBenchChild::class.java)
+        query.select(cb.count(child.get<Int>(JpaBenchChild::id.name)))
+            .where(cb.range(child.get<Int>(JpaBenchChild::parentId.name)))
+        session.createQuery(query).setParameter("lo", first).setParameter("hi", end).singleResult
     }
 
     /** Project the ordered server-side groups directly into the shared (Int, Long) result. */
     override fun grouped(first: Int, end: Int): List<ChildCount> = factory.openSession().use { session ->
-        session.createQuery(
-            "select new com.kotlinorm.ChildCount(c.parentId, count(c.id)) from JpaBenchChild c " +
-                "where c.parentId >= :lo and c.parentId < :hi group by c.parentId order by c.parentId",
-            ChildCount::class.java
-        ).setParameter("lo", first).setParameter("hi", end).resultList
+        val cb: CriteriaBuilder = session.criteriaBuilder
+        val query = cb.createQuery(ChildCount::class.java)
+        val child = query.from(JpaBenchChild::class.java)
+        val parentId = child.get<Int>(JpaBenchChild::parentId.name)
+        val count = cb.count(child.get<Int>(JpaBenchChild::id.name))
+        query.select(cb.construct(ChildCount::class.java, parentId, count))
+            .where(cb.range(parentId)).groupBy(parentId).orderBy(cb.asc(parentId))
+        session.createQuery(query).setParameter("lo", first).setParameter("hi", end).resultList
     }
 
     /** Hibernate removes duplicate roots from the fetch join. Collection ordering comes from @OrderBy. */
     override fun join(first: Int, end: Int): List<ParentGraph> =
-        graph("from JpaBenchParent p inner join fetch p.children", first, end)
+        graph(first, end, fetchChildren = true)
 
     /** The unjoined query uses the mapped subselect fetch policy when the first collection is read. */
     override fun load(first: Int, end: Int): List<ParentGraph> =
-        graph("from JpaBenchParent p", first, end)
+        graph(first, end, fetchChildren = false)
 
     /** Materialize all children before closing the session, including the lazy collection load. */
-    private fun graph(from: String, first: Int, end: Int): List<ParentGraph> = factory.openSession().use { session ->
-        session.createQuery("$from where p.id >= :lo and p.id < :hi order by p.id", JpaBenchParent::class.java)
-            .setParameter("lo", first).setParameter("hi", end).resultList.map { parent ->
-                ParentGraph(ParentRow(parent.id, parent.name), parent.children.map { ChildRow(it.id, it.parentId, it.name) })
-            }
-    }
+    private fun graph(first: Int, end: Int, fetchChildren: Boolean): List<ParentGraph> =
+        factory.openSession().use { session ->
+            session.parents(fetchChildren = fetchChildren) { id -> range(id) }
+                .setParameter("lo", first).setParameter("hi", end).resultList.map { parent ->
+                    ParentGraph(
+                        ParentRow(parent.id, parent.name),
+                        parent.children.map { ChildRow(it.id, it.parentId, it.name) }
+                    )
+                }
+        }
 
     override fun prepare(rows: List<ParentRow>) {
         inserts = rows.map { JpaBenchParent(it.id, it.name) }
@@ -151,13 +190,21 @@ class JpaExtended : ExtendedExecutor {
     }
 
     override fun update(first: Int, end: Int, value: String): Int = transaction { session ->
-        session.createMutationQuery("update JpaBenchParent p set p.name = :text where p.id >= :lo and p.id < :hi")
+        val cb: CriteriaBuilder = session.criteriaBuilder
+        val update = cb.createCriteriaUpdate(JpaBenchParent::class.java)
+        val parent = update.from(JpaBenchParent::class.java)
+        update.set<String>(parent.get<String>(JpaBenchParent::name.name), cb.parameter(String::class.java, "text"))
+            .where(cb.range(parent.get<Int>(JpaBenchParent::id.name)))
+        session.createMutationQuery(update)
             .setParameter("text", value).setParameter("lo", first).setParameter("hi", end).executeUpdate()
     }
 
     override fun delete(first: Int, end: Int): Int = transaction { session ->
-        session.createMutationQuery("delete from JpaBenchParent p where p.id >= :lo and p.id < :hi")
-            .setParameter("lo", first).setParameter("hi", end).executeUpdate()
+        val cb: CriteriaBuilder = session.criteriaBuilder
+        val delete = cb.createCriteriaDelete(JpaBenchParent::class.java)
+        val parent = delete.from(JpaBenchParent::class.java)
+        delete.where(cb.range(parent.get<Int>(JpaBenchParent::id.name)))
+        session.createMutationQuery(delete).setParameter("lo", first).setParameter("hi", end).executeUpdate()
     }
 
     /**

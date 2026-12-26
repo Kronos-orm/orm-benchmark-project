@@ -177,7 +177,7 @@ def merge(directory, destination):
         validate(shard['data'])
         results[engine] = shard['data']
     catalog = tomllib.loads(Path('libs.versions.toml').read_text())['versions']
-    keys = ('kronos', 'kotlin', 'hibernate', 'mybatisPlus', 'exposed', 'jimmer', 'ktorm', 'jmh', 'druid',
+    keys = ('kronos', 'kotlin', 'hibernate', 'mybatisPlus', 'mybatisDynamicSql', 'exposed', 'jimmer', 'ktorm', 'jmh', 'druid',
             'mysql-jdbc-driver', 'postgresql-jdbc-driver')
     versions = {key: catalog[key] if isinstance(catalog[key], str) else catalog[key]['strictly'] for key in keys}
     timestamp = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')

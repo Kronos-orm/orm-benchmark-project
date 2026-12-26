@@ -2,7 +2,7 @@ package com.kotlinorm.mybatisBenchmark
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration
 import com.baomidou.mybatisplus.core.MybatisSqlSessionFactoryBuilder
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper
+import com.baomidou.mybatisplus.extension.kotlin.KtQueryWrapper
 import com.kotlinorm.BenchmarkExecutor
 import com.kotlinorm.FixtureRow
 import com.kotlinorm.mybatisBenchmark.dao.User
@@ -31,8 +31,8 @@ class MybatisExecutor : BenchmarkExecutor {
         factory = MybatisSqlSessionFactoryBuilder().build(configuration)
     }
 
-    private fun range(firstId: Int, rowCount: Int) = QueryWrapper<User>()
-        .ge("id", firstId).lt("id", firstId + rowCount).orderByAsc("id")
+    private fun range(firstId: Int, rowCount: Int) = KtQueryWrapper(User::class.java)
+        .ge(User::id, firstId).lt(User::id, firstId + rowCount).orderByAsc(User::id)
 
     override fun queryEntities(firstId: Int, rowCount: Int): List<Any> = factory.openSession(true).use {
         it.getMapper(UserMapper::class.java).selectList(range(firstId, rowCount))
@@ -44,7 +44,7 @@ class MybatisExecutor : BenchmarkExecutor {
 
     override fun queryNames(firstId: Int, rowCount: Int): List<String> = factory.openSession(true).use {
         // Scalar projection avoids constructing partially populated User objects.
-        it.getMapper(UserMapper::class.java).selectObjs<String>(range(firstId, rowCount).select("name"))
+        it.getMapper(UserMapper::class.java).selectObjs<String>(range(firstId, rowCount).select(User::name))
     }
 
     override fun prepareInsert(rows: List<FixtureRow>) {

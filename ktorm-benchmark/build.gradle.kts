@@ -4,5 +4,7 @@ plugins {
 
 dependencies {
     implementation(project(":benchmark-convention"))
-    implementation(libs.ktorm)
+    implementation(libs.ktorm.core)
+    implementation(libs.ktorm.mysql)
+    implementation(libs.ktorm.postgresql)
 }

@@ -158,10 +158,14 @@ public final class ValidateBenchmark {
         String spaced = prefix + "where (u1_0.id >= ? and u1_0.id < ?) order by u1_0.id asc";
         checkQuery(queryEvents(compact, 2), "entity", 1, 100);
         checkQuery(queryEvents(spaced, 2), "entity", 1, 100);
+        String ordinal = prefix + "where u1_0.id>=? and u1_0.id<? order by 1";
+        checkQuery(queryEvents(ordinal, 2), "map", 1, 100);
         // The Exposed DSL can qualify each column and wrap each range bound separately.
         String qualified = "SELECT tb_user.name FROM tb_user WHERE (tb_user.id >= ?) AND (tb_user.id < ?) ORDER BY tb_user.id ASC";
         checkQuery(queryEvents(qualified, 2), "scalar", 1, 100);
         List<String> invalid = List.of(compact.replace(">=", ">"), compact.replace(" and ", " or "), compact + " desc",
+                                      ordinal + " desc", ordinal.replace("by 1", "by 2"),
+                                      ordinal.replace("u1_0.id,u1_0.address", "u1_0.address,u1_0.id"),
                                       compact.replace("id>=?", "id>='?'"), compact.replace("id<?", "id<:named"));
         for (String sql : invalid) {
             try { checkQuery(queryEvents(sql, 2), "entity", 1, 100); }
@@ -196,6 +200,10 @@ public final class ValidateBenchmark {
         if (queries.size() != 1) throw new IllegalStateException("Expected exactly one query execution");
         var query = queries.getFirst();
         String sql = normalized(query.get("sql").toString());
+        // Criteria map projections can use a column ordinal. Only accept it when it names the plain id.
+        if (sql.startsWith("select id , ")) {
+            sql = sql.replaceFirst(" order by 1(?: asc)?$", " order by id");
+        }
         if (!sql.contains(" from tb_user ") || !sql.matches(".* where id >= \\? and id < \\? order by id(?: asc)?$")) {
             throw new IllegalStateException("SQL range/order differs: " + sql);
         }

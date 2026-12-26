@@ -1,45 +1,21 @@
 package com.kotlinorm.ext
 
+import com.kolinorm.ktormBenchmark.ktormDialect
 import com.kotlinorm.ChildCount
 import com.kotlinorm.ChildRow
 import com.kotlinorm.ExtendedExecutor
 import com.kotlinorm.ParentGraph
 import com.kotlinorm.ParentRow
 import org.ktorm.database.Database
-import org.ktorm.database.SqlDialect
 import org.ktorm.dsl.*
 import org.ktorm.expression.AggregateExpression
 import org.ktorm.expression.AggregateType
-import org.ktorm.expression.ArgumentExpression
-import org.ktorm.expression.QueryExpression
-import org.ktorm.expression.SqlFormatter
 import org.ktorm.logging.NoOpLogger
 import org.ktorm.schema.BaseTable
-import org.ktorm.schema.IntSqlType
 import org.ktorm.schema.LongSqlType
 import org.ktorm.schema.int
 import org.ktorm.schema.varchar
 import javax.sql.DataSource
-
-/**
- * Ktorm's default formatter rejects pagination. Bind both values using the standard
- * argument visitor so pagination uses the same prepared statement path as predicates.
- * Keep this dialect local to the extended executor: a service-loaded dialect would
- * also change the SQL formatter and expression visitor of the original benchmark.
- */
-private object PagingDialect : SqlDialect {
-    override fun createSqlFormatter(database: Database, beautifySql: Boolean, indentSize: Int): SqlFormatter =
-        object : SqlFormatter(database, beautifySql, indentSize) {
-            override fun writePagination(expr: QueryExpression) {
-                writeKeyword(" limit ")
-                visitArgument(ArgumentExpression(requireNotNull(expr.limit), IntSqlType))
-                expr.offset?.let {
-                    writeKeyword(" offset ")
-                    visitArgument(ArgumentExpression(it, IntSqlType))
-                }
-            }
-        }
-}
 
 private object Parents : BaseTable<ParentRow>("bench_parent") {
     val id = int("id").primaryKey()
@@ -63,7 +39,7 @@ class KtormExtended : ExtendedExecutor {
     private var pending = emptyList<ParentRow>()
 
     override fun init(source: DataSource) {
-        database = Database.connect(source, dialect = PagingDialect, logger = NoOpLogger)
+        database = Database.connect(source, dialect = ktormDialect(), logger = NoOpLogger)
     }
 
     private fun range(first: Int, end: Int) = (Parents.id greaterEq first) and (Parents.id less end)

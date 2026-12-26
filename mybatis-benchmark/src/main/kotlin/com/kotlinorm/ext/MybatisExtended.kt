@@ -2,16 +2,21 @@ package com.kotlinorm.ext
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration
 import com.baomidou.mybatisplus.core.MybatisSqlSessionFactoryBuilder
-import com.kotlinorm.ChildCount
+import com.baomidou.mybatisplus.extension.kotlin.KtQueryWrapper
+import com.baomidou.mybatisplus.extension.kotlin.KtUpdateWrapper
 import com.kotlinorm.ChildRow
 import com.kotlinorm.ExtendedExecutor
 import com.kotlinorm.ParentGraph
 import com.kotlinorm.ParentRow
-import org.apache.ibatis.annotations.Delete
-import org.apache.ibatis.annotations.Insert
-import org.apache.ibatis.annotations.Param
-import org.apache.ibatis.annotations.Select
-import org.apache.ibatis.annotations.Update
+import com.kotlinorm.mybatisBenchmark.ChildMapper
+import com.kotlinorm.mybatisBenchmark.ChildRecord
+import com.kotlinorm.mybatisBenchmark.ParentMapper
+import com.kotlinorm.mybatisBenchmark.ParentRecord
+import com.kotlinorm.mybatisBenchmark.childGroups
+import com.kotlinorm.mybatisBenchmark.filteredParents
+import com.kotlinorm.mybatisBenchmark.parentJoin
+import com.kotlinorm.mybatisBenchmark.parentPage
+import com.kotlinorm.mybatisBenchmark.parentSeek
 import org.apache.ibatis.logging.nologging.NoLoggingImpl
 import org.apache.ibatis.mapping.Environment
 import org.apache.ibatis.session.ExecutorType
@@ -22,85 +27,10 @@ import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory
 import java.sql.Statement
 import javax.sql.DataSource
 
-/** Constructor columns are ordered exactly like the SELECT list, including the two distinct names. */
-data class JoinedParentChild(val id: Int, val name: String, val childId: Int, val childName: String)
-
-/** Use bound parameters throughout. Physical LIMIT keeps offset handling on the server. */
-interface ParentChildMapper {
-    @Select("SELECT id, name FROM bench_parent ORDER BY id ASC LIMIT #{size} OFFSET #{offset}")
-    fun page(@Param("offset") offset: Int, @Param("size") size: Int): List<ParentRow>
-
-    @Select("SELECT id, name FROM bench_parent WHERE id > #{after} ORDER BY id ASC LIMIT #{size}")
-    fun seek(@Param("after") after: Int, @Param("size") size: Int): List<ParentRow>
-
-    @Select("SELECT id, name FROM bench_parent WHERE id = #{id}")
-    fun byId(@Param("id") id: Int): ParentRow?
-
-    /** Keep missing IDs in the bound list. An empty input still executes one valid query. */
-    @Select("""<script>
-        SELECT id, name FROM bench_parent WHERE
-        <choose>
-            <when test="ids.size > 0">
-                id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
-            </when>
-            <otherwise>1 = 0</otherwise>
-        </choose>
-        ORDER BY id ASC
-        </script>""")
-    fun byIds(@Param("ids") ids: List<Int>): List<ParentRow>
-
-    @Select("""
-        SELECT id, name FROM bench_parent WHERE id >= #{first} AND id < #{end}
-        ORDER BY id DESC LIMIT #{size} OFFSET #{offset}
-    """)
-    fun filtered(
-        @Param("first") first: Int, @Param("end") end: Int,
-        @Param("offset") offset: Int, @Param("size") size: Int
-    ): List<ParentRow>
-
-    @Select("SELECT COUNT(*) FROM bench_child WHERE parent_id >= #{first} AND parent_id < #{end}")
-    fun countChildren(@Param("first") first: Int, @Param("end") end: Int): Long
-
-    @Select("""
-        SELECT parent_id AS parentId, COUNT(*) AS count FROM bench_child
-        WHERE parent_id >= #{first} AND parent_id < #{end}
-        GROUP BY parent_id ORDER BY parent_id ASC
-    """)
-    fun grouped(@Param("first") first: Int, @Param("end") end: Int): List<ChildCount>
-
-    @Select("""
-        SELECT p.id, p.name, c.id AS childId, c.name AS childName
-        FROM bench_parent p INNER JOIN bench_child c ON c.parent_id = p.id
-        WHERE p.id >= #{first} AND p.id < #{end}
-        ORDER BY p.id ASC, c.id ASC
-    """)
-    fun joined(@Param("first") first: Int, @Param("end") end: Int): List<JoinedParentChild>
-
-    @Select("SELECT id, name FROM bench_parent WHERE id >= #{first} AND id < #{end} ORDER BY id ASC")
-    fun parents(@Param("first") first: Int, @Param("end") end: Int): List<ParentRow>
-
-    @Select("""<script>
-        SELECT id, parent_id AS parentId, name FROM bench_child
-        WHERE parent_id IN
-        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
-        ORDER BY parent_id ASC, id ASC
-        </script>""")
-    fun children(@Param("ids") ids: List<Int>): List<ChildRow>
-
-    @Insert("INSERT INTO bench_parent (id, name) VALUES (#{id}, #{name})")
-    fun insert(row: ParentRow): Int
-
-    @Update("UPDATE bench_parent SET name = #{value} WHERE id >= #{first} AND id < #{end}")
-    fun update(@Param("first") first: Int, @Param("end") end: Int, @Param("value") value: String): Int
-
-    @Delete("DELETE FROM bench_parent WHERE id >= #{first} AND id < #{end}")
-    fun delete(@Param("first") first: Int, @Param("end") end: Int): Int
-}
-
 /** One factory per worker. Each operation owns a fresh session while the harness owns the pool. */
 class MybatisExtended : ExtendedExecutor {
     private lateinit var factory: SqlSessionFactory
-    private var inserts: List<ParentRow> = emptyList()
+    private var inserts: List<ParentRecord> = emptyList()
 
     /**
      * Mirror the basic MyBatis benchmark configuration. Assigned IDs require no generated keys.
@@ -115,35 +45,46 @@ class MybatisExtended : ExtendedExecutor {
             localCacheScope = LocalCacheScope.STATEMENT
             isCacheEnabled = false
             logImpl = NoLoggingImpl::class.java
-            addMapper(ParentChildMapper::class.java)
+            addMapper(ParentMapper::class.java)
+            addMapper(ChildMapper::class.java)
         }
         factory = MybatisSqlSessionFactoryBuilder().build(configuration)
     }
 
-    /** Materialize every returned row before closing the read session. */
-    private inline fun <T> read(block: (ParentChildMapper) -> T): T =
-        factory.openSession(true).use { block(it.getMapper(ParentChildMapper::class.java)) }
+    private inline fun <T> read(block: (ParentMapper) -> T): T =
+        factory.openSession(true).use { block(it.getMapper(ParentMapper::class.java)) }
 
-    override fun page(offset: Int, size: Int) = read { it.page(offset, size) }
+    override fun page(offset: Int, size: Int) = read { it.rows(parentPage(offset, size)) }
 
-    override fun seek(after: Int, size: Int) = read { it.seek(after, size) }
+    override fun seek(after: Int, size: Int) = read { it.rows(parentSeek(after, size)) }
 
-    override fun byId(id: Int) = read { it.byId(id) }
+    override fun byId(id: Int) = read { it.selectById(id)?.row() }
 
-    override fun byIds(ids: List<Int>) = read { it.byIds(ids) }
+    override fun byIds(ids: List<Int>) = read { mapper ->
+        val query = KtQueryWrapper(ParentRecord::class.java)
+        // A primary key cannot be null. Preserve the empty query's round trip without emitting IN ().
+        if (ids.isEmpty()) query.isNull(ParentRecord::id) else query.`in`(ParentRecord::id, ids)
+        mapper.selectList(query.orderByAsc(ParentRecord::id)).map(ParentRecord::row)
+    }
 
     override fun filtered(first: Int, end: Int, offset: Int, size: Int) =
-        read { it.filtered(first, end, offset, size) }
+        read { it.rows(filteredParents(first, end, offset, size)) }
 
-    override fun countChildren(first: Int, end: Int) = read { it.countChildren(first, end) }
+    override fun countChildren(first: Int, end: Int): Long = factory.openSession(true).use { session ->
+        val query = KtQueryWrapper(ChildRecord::class.java)
+            .ge(ChildRecord::parentId, first).lt(ChildRecord::parentId, end)
+        session.getMapper(ChildMapper::class.java).selectCount(query)
+    }
 
-    override fun grouped(first: Int, end: Int) = read { it.grouped(first, end) }
+    override fun grouped(first: Int, end: Int) = factory.openSession(true).use { session ->
+        session.getMapper(ChildMapper::class.java).groups(childGroups(first, end))
+    }
 
     /** The ordered join places each parent's children together, so fold them in a single pass. */
     override fun join(first: Int, end: Int): List<ParentGraph> = read { mapper ->
         val graphs = ArrayList<ParentGraph>()
         var children = ArrayList<ChildRow>()
-        for (row in mapper.joined(first, end)) {
+        for (row in mapper.joined(parentJoin(first, end))) {
             // Append each parent once and retain all children in the order returned by the database.
             if (graphs.lastOrNull()?.parent?.id != row.id) {
                 children = ArrayList()
@@ -155,16 +96,22 @@ class MybatisExtended : ExtendedExecutor {
     }
 
     /** Two set queries prevent per-parent lazy reads. Empty ranges must not produce an empty IN clause. */
-    override fun load(first: Int, end: Int): List<ParentGraph> = read { mapper ->
-        val parents = mapper.parents(first, end)
-        if (parents.isEmpty()) return@read emptyList()
-        val children = mapper.children(parents.map { it.id }).groupBy { it.parentId }
-        parents.map { ParentGraph(it, children[it.id].orEmpty()) }
+    override fun load(first: Int, end: Int): List<ParentGraph> = factory.openSession(true).use { session ->
+        val parentQuery = KtQueryWrapper(ParentRecord::class.java)
+            .ge(ParentRecord::id, first).lt(ParentRecord::id, end).orderByAsc(ParentRecord::id)
+        val parents = session.getMapper(ParentMapper::class.java).selectList(parentQuery)
+        if (parents.isEmpty()) return@use emptyList()
+        val childQuery = KtQueryWrapper(ChildRecord::class.java)
+            .`in`(ChildRecord::parentId, parents.map { it.id })
+            .orderByAsc(ChildRecord::parentId).orderByAsc(ChildRecord::id)
+        val children = session.getMapper(ChildMapper::class.java).selectList(childQuery)
+            .groupBy(ChildRecord::parentId, ChildRecord::row)
+        parents.map { ParentGraph(it.row(), children[it.id].orEmpty()) }
     }
 
-    /** Snapshot the input list outside the measured transaction. ParentRow itself is immutable. */
+    /** Prepare native inputs before timing the transaction, just like the other adapters. */
     override fun prepare(rows: List<ParentRow>) {
-        inserts = rows.toList()
+        inserts = rows.map { ParentRecord(it.id, it.name) }
     }
 
     /**
@@ -173,10 +120,10 @@ class MybatisExtended : ExtendedExecutor {
      */
     private inline fun <T> transaction(
         type: ExecutorType,
-        block: (SqlSession, ParentChildMapper) -> T
+        block: (SqlSession, ParentMapper) -> T
     ): T = factory.openSession(type, false).use { session ->
         try {
-            val result = block(session, session.getMapper(ParentChildMapper::class.java))
+            val result = block(session, session.getMapper(ParentMapper::class.java))
             session.commit()
             result
         } catch (failure: Throwable) {
@@ -203,10 +150,19 @@ class MybatisExtended : ExtendedExecutor {
     }
 
     override fun update(first: Int, end: Int, value: String): Int =
-        transaction(ExecutorType.SIMPLE) { _, mapper -> mapper.update(first, end, value) }
+        transaction(ExecutorType.SIMPLE) { _, mapper ->
+            val update = KtUpdateWrapper(ParentRecord::class.java)
+                .set(ParentRecord::name, value)
+                .ge(ParentRecord::id, first).lt(ParentRecord::id, end)
+            mapper.update(null, update)
+        }
 
     override fun delete(first: Int, end: Int): Int =
-        transaction(ExecutorType.SIMPLE) { _, mapper -> mapper.delete(first, end) }
+        transaction(ExecutorType.SIMPLE) { _, mapper ->
+            val range = KtQueryWrapper(ParentRecord::class.java)
+                .ge(ParentRecord::id, first).lt(ParentRecord::id, end)
+            mapper.delete(range)
+        }
 
     override fun close() {
         inserts = emptyList()
