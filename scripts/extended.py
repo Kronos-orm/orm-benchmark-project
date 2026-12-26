@@ -3,7 +3,7 @@ import os, re, sys, subprocess, math
 from pathlib import Path
 import profile_kronos as p
 import ci_experiment as ci
-from benchmark_report import ADAPTERS, EXTENDED, WORKLOADS
+from benchmark_report import READ_WARMUPS, ADAPTERS, EXTENDED, WORKLOADS
 
 root=p.PRIVATE
 target=EXTENDED
@@ -46,7 +46,7 @@ def main():
         args=[java,'-cp',cp,'org.openjdk.jmh.Main','^'+re.escape(target+'.'+action)+'$',
               '-foe','true','-t',threads,'-f','1','-jvm',java,'-jvmArgs',' '.join(ci.JVM_ARGS),
               '-tu','us','-rf','json','-rff',file]
-        args+=['-wi','2','-w','1s','-i','3','-r','1s'] if action=='read' else ['-wi','5','-i','10','-bs','1','-wbs','1']
+        args+=['-wi',str(READ_WARMUPS),'-w','1s','-i','3','-r','1s'] if action=='read' else ['-wi','5','-i','10','-bs','1','-wbs','1']
         if not invoke(args,action+str(threads)): raise RuntimeError(action)
         scores={}
         for item in ci.read_json(file):

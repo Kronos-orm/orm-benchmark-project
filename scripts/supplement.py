@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-from extended import ci, invoke, java, orms, root, target, p
+from extended import READ_WARMUPS, ci, invoke, java, orms, root, target, p
 
 SUITE = 'com.kotlinorm.benchmark.SupplementBenchmark'
 OPS = ('lookupHit','lookupMiss','in10','in100','firstFiltered','filteredPage','countChildren','grouped')
@@ -35,7 +35,7 @@ def measure(cp):
     output = root / 'supplement.json'
     args = [java, '-cp', cp, 'org.openjdk.jmh.Main', '^'+re.escape(SUITE+'.read')+'$',
             '-foe', 'true', '-t', '1', '-f', '1', '-jvm', java, '-jvmArgs', ' '.join(ci.JVM_ARGS),
-            '-tu', 'us', '-rf', 'json', '-rff', output, '-wi', '2', '-w', '1s', '-i', '3', '-r', '1s']
+            '-tu', 'us', '-rf', 'json', '-rff', output, '-wi', str(READ_WARMUPS), '-w', '1s', '-i', '3', '-r', '1s']
     if not invoke(args, 'supplement'):
         raise RuntimeError('Supplement measurement failed')
     cells = {}

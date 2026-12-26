@@ -18,7 +18,7 @@ def cell(method, params, threads, iterations, write=False, paired=False):
     """Include a private JVM field that must never be copied to the public report."""
     return dict(benchmark=method, params={k: str(v) for k, v in params.items()}, threads=threads, forks=1,
                 mode='ss' if write else 'avgt', measurementIterations=iterations, jvmArgs=['private-jvm-flag'],
-                warmupIterations=(30 if paired else 5) if write else 2,
+                warmupIterations=(30 if paired else 5) if write else report.READ_WARMUPS,
                 primaryMetric=dict(scoreUnit='us/op', rawData=[list(range(1, iterations + 1))]))
 
 
@@ -46,6 +46,19 @@ def fixture(directory):
 
 
 class ReportTest(unittest.TestCase):
+    def test_mixed_read_warmups_are_rejected(self):
+        """An old two-iteration shard cannot enter a warmed comparison."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root)
+            self.assertEqual(report.READ_WARMUPS, 8)
+            path = root / "supplement.json"
+            cells = report.read(path)
+            cells[0]["warmupIterations"] = 2
+            report.write(path, cells)
+            with self.assertRaisesRegex(ValueError, "JMH configuration mismatch"):
+                report.matrix(root)
+
     def test_all_dual_suites_require_the_seventh_adapter(self):
         self.assertEqual(report.ADAPTERS, ('Jdbc', 'Kronos', 'Jpa', 'Jimmer', 'Ktorm', 'Mybatis', 'Exposed'))
         self.assertEqual(extended.orms, report.ADAPTERS)

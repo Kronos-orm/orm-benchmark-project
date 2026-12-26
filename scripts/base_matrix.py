@@ -7,7 +7,7 @@ import statistics
 from pathlib import Path
 
 import ci_experiment as ci
-from benchmark_report import ADAPTERS
+from benchmark_report import READ_WARMUPS, ADAPTERS
 from extended import invoke, java, root
 
 
@@ -38,7 +38,7 @@ def measure(cp, kind, params):
     for key, value in sorted(params.items()):
         args += ['-p', f'{key}={value}']
     if read:
-        args += ['-bm', 'avgt', '-tu', 'us', '-wi', '2', '-w', '1s', '-i', '3', '-r', '1s']
+        args += ['-bm', 'avgt', '-tu', 'us', '-wi', str(READ_WARMUPS), '-w', '1s', '-i', '3', '-r', '1s']
     else:
         args += ['-bm', 'ss', '-tu', 'us', '-wi', '5', '-i', '5', '-bs', '1', '-wbs', '1']
     if not invoke(args, label):

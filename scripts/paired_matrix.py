@@ -16,6 +16,8 @@ EXTENDED = PACKAGE + 'ExtendedBenchmark'
 SUPPLEMENT = PACKAGE + 'SupplementBenchmark'
 EXTRA = ('lookupHit', 'lookupMiss', 'in10', 'in100', 'firstFiltered', 'filteredPage', 'countChildren', 'grouped')
 BLOCKS = 5
+# The dual-database comparison uses the same timed warmup for every read adapter.
+READ_WARMUPS = 8
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,7 @@ def sample(case, cp, name, invoke, adapter="Kronos"):
             raise RuntimeError('Cannot initialize paired write ' + name)
     path = PRIVATE / (name + '.json')
     params = dict(orm=adapter, **{k: str(v) for k, v in case.params.items()})
-    mode, warmup = ('ss', 30) if case.write else ('avgt', 2)
+    mode, warmup = ('ss', 30) if case.write else ('avgt', READ_WARMUPS)
     args = [JAVA, '-cp', cp, 'org.openjdk.jmh.Main', '^' + re.escape(case.method) + '$',
             '-f', 1, '-foe', 'true', '-t', case.threads, '-jvm', JAVA, '-jvmArgs', ' '.join(ci.JVM_ARGS),
             '-rf', 'json', '-rff', path, '-tu', 'us', '-bm', mode, '-wi', warmup, '-i', case.iterations,

@@ -8,7 +8,7 @@ import re
 import sys
 import tomllib
 
-from paired_matrix import BASELINE, BLOCKS, EXTENDED, EXTRA, PACKAGE, cases, ci, PRIVATE
+from paired_matrix import BASELINE, BLOCKS, READ_WARMUPS, EXTENDED, EXTRA, PACKAGE, cases, ci, PRIVATE
 
 ENGINES = ('mysql', 'postgres')
 # Keep the archived formal experiment and its 48-cell pilot independent of
@@ -85,7 +85,7 @@ def matrix(directory):
             label = ci.cell_name(dict(kind='write' if case.write else 'read', block=1, params=params))
             cell, = read(directory / (label + '.json'))
             rows[name][orm] = observations(cell, case.method, params, 1, case.write,
-                                           5 if case.write else 3, 5 if case.write else 2)
+                                           5 if case.write else 3, 5 if case.write else READ_WARMUPS)
 
     for label, threads, method in [('read1', 1, EXTENDED + '.read'), ('read4', 4, EXTENDED + '.read'),
                                    ('write1', 1, EXTENDED + '.write'),
@@ -101,7 +101,7 @@ def matrix(directory):
             require(adapter in ADAPTERS and adapter not in rows[name], 'Duplicate or unknown adapter')
             writing = label == 'write1'
             rows[name][adapter] = observations(cell, method, dict(op=op, orm=adapter), threads,
-                                               writing, 10 if writing else 3, 5 if writing else 2)
+                                               writing, 10 if writing else 3, 5 if writing else READ_WARMUPS)
     return rows
 
 
@@ -115,7 +115,7 @@ def paired(directory):
             for block in range(BLOCKS):
                 cell, = read(directory / f'paired-{block}-{name}-{key}.json')
                 forks.append(observations(cell, case.method, dict(case.params, orm='Kronos'), case.threads,
-                                          case.write, case.iterations, 30 if case.write else 2))
+                                          case.write, case.iterations, 30 if case.write else READ_WARMUPS))
             result[name][side] = forks
     return result
 
