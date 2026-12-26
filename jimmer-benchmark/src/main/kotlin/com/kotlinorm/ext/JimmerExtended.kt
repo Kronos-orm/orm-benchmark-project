@@ -29,10 +29,10 @@ class JimmerExtended : ExtendedExecutor {
     }
 
     /** Enable Jimmer's explicit batch path and allow one collection fetch for the 100-parent range. */
-    override fun init(source: DataSource) {
-        this.source = source
+    override fun init(dataSource: DataSource) {
+        this.source = dataSource
         client = newKSqlClient {
-            setConnectionManager(ConnectionManager.simpleConnectionManager(source))
+            setConnectionManager(ConnectionManager.simpleConnectionManager(dataSource))
             setDialect(benchmarkDialect())
             setCaches { /* Deliberately no result or association cache. */ }
             setDefaultListBatchSize(100)

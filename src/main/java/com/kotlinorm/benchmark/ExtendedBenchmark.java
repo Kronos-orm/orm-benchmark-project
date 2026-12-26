@@ -58,13 +58,8 @@ public class ExtendedBenchmark {
     @Benchmark @BenchmarkMode(Mode.SingleShotTime) @Threads(1)
     public void write(Writer worker){ mutate(worker.executor,worker.op); }
 
-    static Class<? extends ExtendedExecutor> adapterClass(String orm) throws ClassNotFoundException {
-        return Class.forName("com.kotlinorm.ext." + orm + "Extended", false, ExtendedBenchmark.class.getClassLoader())
-                .asSubclass(ExtendedExecutor.class);
-    }
-
-    static ExtendedExecutor create(String orm) throws Exception {
-        return adapterClass(orm).getConstructor().newInstance();
+    static ExtendedExecutor create(String orm) {
+        return BenchmarkAdapter.valueOf(orm).extended.get();
     }
 
     static Object readRows(ExtendedExecutor executor,String op){

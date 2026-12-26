@@ -38,8 +38,8 @@ class KtormExtended : ExtendedExecutor {
     private lateinit var database: Database
     private var pending = emptyList<ParentRow>()
 
-    override fun init(source: DataSource) {
-        database = Database.connect(source, dialect = ktormDialect(), logger = NoOpLogger)
+    override fun init(dataSource: DataSource) {
+        database = Database.connect(dataSource, dialect = ktormDialect(), logger = NoOpLogger)
     }
 
     private fun range(first: Int, end: Int) = (Parents.id greaterEq first) and (Parents.id less end)

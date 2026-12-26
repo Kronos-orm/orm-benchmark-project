@@ -13,7 +13,7 @@ public final class ValidateBenchmark {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final List<String> ORMS = List.of("Jdbc", "Kronos", "Jpa", "Jimmer", "Ktorm", "Mybatis", "Exposed");
 
-    /** JMH reads literal parameter lists. Require every suite and reflective adapter before seeding a database. */
+    /** JMH reads literal parameter lists. Require every suite and both adapter factories before seeding a database. */
     private static void checkAdapters() throws ReflectiveOperationException {
         for (Class<?> state : List.of(ReadBenchmark.class, InsertBenchmark.class, ExtendedBenchmark.Shared.class, SupplementBenchmark.class)) {
             Param param = state.getField("orm").getAnnotation(Param.class);
@@ -21,8 +21,9 @@ public final class ValidateBenchmark {
                 throw new IllegalStateException("Adapter list differs in " + state.getName());
             }
         }
+        // Resolving the enum links both sets of constructor references without opening a connection.
         for (String orm : ORMS) {
-            ExtendedBenchmark.adapterClass(orm).getConstructor();
+            BenchmarkAdapter.valueOf(orm);
         }
     }
 

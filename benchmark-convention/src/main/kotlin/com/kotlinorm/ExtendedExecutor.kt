@@ -8,7 +8,7 @@ data class ParentGraph(val parent: ParentRow, val children: List<ChildRow>)
 
 /** One executor per worker, one shared pool. No cached results. All ranges are [first, end). */
 interface ExtendedExecutor : AutoCloseable {
-    fun init(source: DataSource)
+    fun init(dataSource: DataSource)
     /** SELECT id,name ORDER BY id ASC LIMIT size OFFSET offset. */
     fun page(offset: Int, size: Int): List<ParentRow>
     /** SELECT id,name WHERE id > after ORDER BY id ASC LIMIT size. */

@@ -50,7 +50,7 @@ tasks.register<JavaExec>("validateBenchmark") {
 }
 
 tasks.register("writeRuntimeClasspath") {
-    // The extended adapters are discovered reflectively. Build the runtime JARs even on a clean checkout.
+    // Build the runtime JARs even on a clean checkout.
     dependsOn(tasks.classes, configurations.runtimeClasspath)
     val target = layout.buildDirectory.file("runtime-classpath.txt")
     outputs.file(target)

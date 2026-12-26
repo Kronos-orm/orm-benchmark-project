@@ -36,9 +36,9 @@ class MybatisExtended : ExtendedExecutor {
      * Mirror the basic MyBatis benchmark configuration. Assigned IDs require no generated keys.
      * Disable result caches so each measured request reaches the database, even on hot keys.
      */
-    override fun init(source: DataSource) {
+    override fun init(dataSource: DataSource) {
         val configuration = MybatisConfiguration().apply {
-            environment = Environment("extended", JdbcTransactionFactory(), source)
+            environment = Environment("extended", JdbcTransactionFactory(), dataSource)
             isMapUnderscoreToCamelCase = true
             isUseGeneratedKeys = false
             defaultExecutorType = ExecutorType.SIMPLE

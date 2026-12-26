@@ -49,7 +49,7 @@ class ExposedExtended : ExtendedExecutor {
     private val session = ExposedSession()
     private var pending = emptyList<ParentRow>()
 
-    override fun init(source: DataSource) = session.connect(source)
+    override fun init(dataSource: DataSource) = session.connect(dataSource)
 
     override fun page(offset: Int, size: Int): List<ParentRow> = session.read {
         ExposedParents.selectAll().orderBy(ExposedParents.id)

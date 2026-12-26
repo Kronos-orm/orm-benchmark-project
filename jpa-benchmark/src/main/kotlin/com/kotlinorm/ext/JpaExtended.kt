@@ -59,9 +59,9 @@ class JpaExtended : ExtendedExecutor {
      * Use the supplied connection pool and validate the shared fixture without schema generation.
      * Keep entity and query caches disabled. Only the explicit batch operation enables batching.
      */
-    override fun init(source: DataSource) {
+    override fun init(dataSource: DataSource) {
         registry = StandardServiceRegistryBuilder().applySettings(mapOf(
-            "hibernate.connection.datasource" to source,
+            "hibernate.connection.datasource" to dataSource,
             // Resolve the dialect from JDBC metadata during factory creation.
             "hibernate.hbm2ddl.auto" to "validate",
             "hibernate.cache.use_second_level_cache" to false,
