@@ -2,7 +2,7 @@
 
 JMH comparisons of Kronos, Hibernate, Jimmer, Ktorm, MyBatis-Plus and Exposed against typed JDBC on MySQL and PostgreSQL.
 
-[Kronos 0.5.0 measurements](reports/0.5.0/README.md)  |  [Paired reports](https://github.com/Kronos-orm/orm-benchmark-project/blob/result/readme.md)  |  [CI](https://github.com/Kronos-orm/orm-benchmark-project/actions)
+[Latest results](reports/query-050/benchmark.json)  |  [Kronos 0.5.0 measurements](reports/0.5.0/README.md)  |  [Paired reports](https://github.com/Kronos-orm/orm-benchmark-project/blob/result/readme.md)  |  [CI](https://github.com/Kronos-orm/orm-benchmark-project/actions)
 
 ## Dual-database comparison
 
